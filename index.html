@@ -23,7 +23,7 @@
   .hud-top p b{color:var(--amber);font-weight:700}
   .badge{pointer-events:auto;background:var(--panel);border:1px solid var(--line);padding:8px 12px;border-radius:999px;font-weight:700;font-size:13px;letter-spacing:.08em;text-transform:uppercase;height:fit-content;white-space:nowrap}
   .badge i{display:inline-block;width:8px;height:8px;background:var(--green);border-radius:50%;box-shadow:0 0 10px var(--green);margin-right:7px}
-  .hint{position:fixed;left:16px;bottom:252px;z-index:5;background:rgba(2,10,20,.78);border:1px solid rgba(0,229,255,.25);padding:9px 12px;border-radius:10px;font-size:13.5px;font-weight:600;color:#bfefff;max-width:320px;line-height:1.35}
+  .hint{position:fixed;left:16px;bottom:300px;z-index:5;background:rgba(2,10,20,.78);border:1px solid rgba(0,229,255,.25);padding:9px 12px;border-radius:10px;font-size:13.5px;font-weight:600;color:#bfefff;max-width:320px;line-height:1.35}
   .hint b{color:var(--cyan)}
   @media(max-width:640px){.hint{display:none}}
   .controls{position:fixed;left:0;right:0;bottom:0;z-index:6;max-height:100dvh;overflow-y:auto;padding:10px 12px calc(10px + max(env(safe-area-inset-bottom,0px), var(--bottom-padding,0px)));background:linear-gradient(180deg,transparent,rgba(2,4,10,.97) 26%);display:flex;flex-direction:column;gap:9px}
@@ -76,8 +76,9 @@
 </header>
 
 <div class="hint">
-  <b>Gestos (no Quest, com as mãos):</b> pinça pega/seleciona o painel em foco • palma aberta arrasta a vista • duas mãos afastando expandem a camada • abrir os braços espalha a nuvem de átomos.<br>
-  <b>No PC:</b> arraste o mouse para olhar ao redor, roda do mouse aproxima, e use os botões de gesto aqui embaixo.
+  <b>No Quest:</b> você nasce em frente à mesa • raio apontado para o chão + gatilho = teleporte (marcador <b>verde</b> pode pousar, <b>vermelho</b> não) • analógico esquerdo anda • analógico direito gira em etapas • botão B/Y volta para a frente da mesa • gatilho num painel seleciona o painel.<br>
+  <b>Gestos com as mãos:</b> pinça seleciona o painel em foco • duas mãos afastando expandem a camada (mesa → parede → sala).<br>
+  <b>No PC:</b> arraste o mouse para olhar ao redor, roda do mouse aproxima.
 </div>
 
 <div id="err"></div>
@@ -92,7 +93,6 @@
   <div class="row" role="group" aria-label="Gestos e camadas">
     <button class="gesture" id="btnPinch">Pinça — selecionar <span class="dot">FOCO</span></button>
     <button class="gesture" id="btnExpand">Duas mãos — expandir <span class="dot" id="layerDot">MESA</span></button>
-    <button class="gesture" id="btnSpread" aria-pressed="false">Abrir os braços — átomos <span class="dot">ESPALHAR</span></button>
   </div>
   <div id="vrDiag" role="status" aria-live="polite"></div>
   <div class="row">
@@ -119,6 +119,16 @@
   scene.fog=new THREE.FogExp2(0x04060a,0.045);
 
   var camera=new THREE.PerspectiveCamera(68, innerWidth/innerHeight, 0.1, 100);
+  // Rig do jogador: a câmera/cabeça vive dentro dele. No PC ele fica na
+  // origem e a câmera orbital funciona como antes; em VR ele nasce em
+  // frente à mesa e é ele que a navegação move — nunca a cabeça sozinha.
+  // Sem o rig, a cabeça nascia na origem da sala: no meio da mesa.
+  var rig=new THREE.Group(); scene.add(rig); rig.add(camera);
+  var SPAWN_X=0, SPAWN_Z=3.05; // em frente à mesa, ~1,55 m da borda dela (raio 1,5 m)
+  var DESK_KEEP_OUT=1.9;       // a cabeça nunca entra neste raio (mesa + corpo)
+  var ROOM_LIMIT=6.2;          // nem passa deste raio (limite da sala)
+  var needsSpawnPlacement=false, currentRefSpaceType='local-floor';
+  var lastHeadWorld=null, snapReady=true, recenterWasPressed=false;
   var renderer;
   try{
     // Contexto já criado como compatível com XR: sem isso, alguns navegadores
@@ -200,19 +210,6 @@
   var satPivot=new THREE.Group(); core.add(satPivot);
   var sat=new THREE.Mesh(new THREE.SphereGeometry(0.028,12,10), new THREE.MeshBasicMaterial({color:0x2dffb3})); sat.position.set(0.3,0.08,0); satPivot.add(sat);
   var satRing=new THREE.Mesh(new THREE.TorusGeometry(0.3,0.004,8,48), new THREE.MeshBasicMaterial({color:0x2dffb3, transparent:true, opacity:0.55})); satRing.rotation.x=Math.PI/2.3; core.add(satRing);
-
-  // ---- Nuvem de átomos ao redor do núcleo ----
-  var ATOMS=380, atomBase=new Float32Array(ATOMS*3), atomPos=new Float32Array(ATOMS*3);
-  for(var ai=0; ai<ATOMS; ai++){
-    var th=Math.random()*Math.PI*2, ph=Math.acos(2*Math.random()-1), rr=0.30+Math.random()*0.30;
-    atomBase[ai*3]=rr*Math.sin(ph)*Math.cos(th); atomBase[ai*3+1]=rr*Math.cos(ph)*0.8; atomBase[ai*3+2]=rr*Math.sin(ph)*Math.sin(th);
-  }
-  var atomGeo=new THREE.BufferGeometry(); atomGeo.setAttribute('position', new THREE.BufferAttribute(atomPos,3));
-  var spriteC=document.createElement('canvas'); spriteC.width=spriteC.height=32; var scx=spriteC.getContext('2d'); var grd=scx.createRadialGradient(16,16,0,16,16,16); grd.addColorStop(0,'rgba(255,255,255,1)'); grd.addColorStop(0.4,'rgba(0,229,255,0.9)'); grd.addColorStop(1,'rgba(0,229,255,0)'); scx.fillStyle=grd; scx.fillRect(0,0,32,32);
-  var atomTex=new THREE.CanvasTexture(spriteC);
-  var atoms=new THREE.Points(atomGeo, new THREE.PointsMaterial({size:0.05, map:atomTex, transparent:true, depthWrite:false, color:0x9ff8ff}));
-  atoms.position.copy(core.position); scene.add(atoms);
-  var spread=0, spreadTarget=0; // 0 = nuvem compacta no núcleo • 1 = átomos espalhados pela sala
 
   // ================= CAMADA PAREDE — o modelo expandido na parede =================
   var wallGroup=new THREE.Group(); wallGroup.position.set(0,2.5,-6.9); scene.add(wallGroup);
@@ -350,11 +347,6 @@
   joint(neck,0.042);
   var orbit1=new THREE.Mesh(new THREE.TorusGeometry(0.40,0.007,8,64), new THREE.MeshBasicMaterial({color:HOLO_BLUE, transparent:true, opacity:0.75})); orbit1.position.y=0.95; orbit1.rotation.x=Math.PI/2.4; holo.add(orbit1);
   var orbit2=new THREE.Mesh(new THREE.TorusGeometry(0.50,0.005,8,64), brightMat(0.5)); orbit2.position.y=0.45; orbit2.rotation.x=Math.PI/1.8; holo.add(orbit2);
-  var pGeo=new THREE.BufferGeometry(); var pCount=170; var pPos=new Float32Array(pCount*3);
-  for(var pi=0; pi<pCount; pi++){ var pa=Math.random()*Math.PI*2, prad=0.16+Math.random()*0.5; pPos[pi*3]=Math.cos(pa)*prad; pPos[pi*3+1]=Math.random()*1.62; pPos[pi*3+2]=Math.sin(pa)*prad; }
-  pGeo.setAttribute('position', new THREE.BufferAttribute(pPos,3));
-  var holoParticles=new THREE.Points(pGeo, new THREE.PointsMaterial({size:0.038, map:atomTex, transparent:true, depthWrite:false, color:0x9fd8ff}));
-  holo.add(holoParticles);
   // Anel de "fala" — expande quando a assistente responde
   var speakRing=new THREE.Mesh(new THREE.TorusGeometry(0.3,0.01,8,48), new THREE.MeshBasicMaterial({color:0xbfeaff, transparent:true, opacity:0}));
   speakRing.rotation.x=Math.PI/2; speakRing.position.set(0,1.15,0.12); scene.add(speakRing);
@@ -441,17 +433,6 @@
   }
   document.getElementById('btnPinch').addEventListener('click', cycleFocus);
 
-  // ---- Nuvem de átomos ----
-  var spreadBtn=document.getElementById('btnSpread');
-  function setSpread(on){
-    spreadTarget = on?1:0;
-    spreadBtn.classList.toggle('on', on);
-    spreadBtn.setAttribute('aria-pressed', on?'true':'false');
-    spreadBtn.querySelector('.dot').textContent = on?'RECOLHER':'ESPALHAR';
-    statusMsg(on?'Braços abertos: nuvem de átomos espalhada pela sala':'Átomos recolhidos ao redor do núcleo');
-  }
-  spreadBtn.addEventListener('click', function(){ setSpread(spreadTarget<0.5); });
-
   function pulseCore(){ coreLight.intensity=3.2; setTimeout(function(){ coreLight.intensity=1.4; },300); }
 
   // ---- Toggles dos painéis ----
@@ -474,14 +455,14 @@
   var replyBox=document.getElementById('replyBox'); var replyText=document.getElementById('replyText');
   function cannedReply(q){
     var s=q.toLowerCase();
-    if(s.includes('átomo')||s.includes('atomo')||s.includes('espalh')) return 'Espalhando a nuvem de átomos pela sala, como na cena do novo elemento: o núcleo fica brilhando no centro e os átomos giram ao seu redor. Para recolher, toque em Abrir os braços de novo.';
+    if(s.includes('átomo')||s.includes('atomo')||s.includes('espalh')) return 'Os pontos azuis voando foram retirados da sala, como você pediu. O núcleo em foco continua sobre a mesa, com os anéis girando ao redor dele, sem nuvem de partículas.';
     if(s.includes('expand')||s.includes('camada')||s.includes('parede')||s.includes('sala')) return 'Expandindo o modelo em camadas: ele nasce em miniatura na mesa, cresce para a parede e pode ocupar a sala inteira no ar. Use o botão Duas mãos — expandir para alternar entre Mesa, Parede e Sala.';
     if(s.includes('tarefa')||s.includes('hoje')||s.includes('agenda')) return 'Trouxe o painel Tarefas para o centro. Para hoje você tem 3 itens em aberto: abrir a sala no Quest 3S, testar o botão Entrar em VR e testar os gestos com as mãos. O resto ficou apagado nas laterais.';
     if(s.includes('pesquisa')||s.includes('pesquisar')||s.includes('quest')||s.includes('webxr')) return 'Pesquisa pronta — e projetei o resultado na parede: WebXR é a forma gratuita de testar VR no Quest 3S. Abra esta página no navegador do Quest, em HTTPS, e toque em Entrar em VR. Sem instalar APK e sem custo.';
     if(s.includes('nota')||s.includes('anota')) return 'Trouxe o painel Notas para o foco e registrei: usar esta sala para estudar, planejar projetos e organizar ideias, com a mesa-âncora no centro e um único painel em foco por vez.';
     if(s.includes('olá')||s.includes('oi')||s.includes('bom dia')||s.includes('boa')) return 'Olá! Estou em pé na mesa, projetada em holograma. Pergunte sobre tarefas, pesquisa ou notas — eu respondo reorganizando a cena: trago o painel certo para o centro e apago o resto.';
     if(s.includes('quem é')||s.includes('quem e')||s.includes('seu nome')) return 'Sou sua assistente holográfica em forma humanoide, em pé sobre a mesa-âncora. Nesta versão de teste respondo com respostas prontas, sem API externa — e a cada resposta eu reorganizo os painéis e as camadas da sala.';
-    if(s.includes('vr')||s.includes('realidade virtual')||s.includes('gesto')||s.includes('mão')||s.includes('mao')||s.includes('pinça')||s.includes('pinca')) return 'No Quest 3S, com as mãos: pinça pega e seleciona o painel em foco, palma aberta arrasta a vista, duas mãos afastando expandem a camada (mesa, parede, sala) e abrir os braços espalha a nuvem de átomos. Toque em Entrar em VR aqui embaixo para testar.';
+    if(s.includes('vr')||s.includes('realidade virtual')||s.includes('gesto')||s.includes('mão')||s.includes('mao')||s.includes('pinça')||s.includes('pinca')) return 'No Quest 3S você nasce em frente à mesa, olhando para mim. Com os controles: aponte o raio para o chão e aperte o gatilho para teleportar até o marcador verde, analógico esquerdo anda, analógico direito gira em etapas e o botão B/Y traz você de volta para a frente da mesa. Com as mãos: pinça seleciona o painel em foco, duas mãos afastando expandem a camada e braços bem abertos expandem direto para a sala inteira.';
     return 'Entendi sua pergunta: “'+q+'”. Deixei registrado no painel de Pesquisa e trouxe a Assistente para o centro. Sugestão de próximo passo: abra o painel Tarefas e escolha um item para avançarmos agora.';
   }
   document.getElementById('askForm').addEventListener('submit', function(ev){
@@ -491,7 +472,7 @@
     replyText.textContent=ans; replyBox.style.display='block';
     var s=q.toLowerCase();
     // A assistente reorganiza a cena conforme o assunto
-    if(s.includes('átomo')||s.includes('atomo')||s.includes('espalh')){ setLayer(2,true); setSpread(true); setFocus(panelIA); }
+    if(s.includes('átomo')||s.includes('atomo')||s.includes('espalh')||s.includes('ponto')){ setFocus(panelIA); }
     else if(s.includes('pesquisa')||s.includes('pesquisar')||s.includes('quest')||s.includes('webxr')){ setLayer(1,true); panelPesquisa.visible=true; setFocus(panelPesquisa); }
     else if(s.includes('tarefa')||s.includes('hoje')||s.includes('agenda')){ setLayer(0,true); panelTarefas.visible=true; setFocus(panelTarefas); }
     else if(s.includes('nota')||s.includes('anota')){ setLayer(0,true); panelNotas.visible=true; setFocus(panelNotas); }
@@ -525,7 +506,266 @@
   el.addEventListener('pointermove',function(e){ if(!dragging) return; var dx=e.clientX-lastX, dy=e.clientY-lastY; lastX=e.clientX; lastY=e.clientY; yaw-=dx*0.006; pitch+=dy*0.005; pitch=Math.max(-0.25,Math.min(0.85,pitch)); applyCam(); });
   el.addEventListener('pointerup',function(){ dragging=false; });
   el.addEventListener('wheel',function(e){ dist=Math.max(2.2,Math.min(7,dist+e.deltaY*0.003)); applyCam(); },{passive:true});
-  document.getElementById('resetCam').addEventListener('click',function(){ yaw=0; pitch=0.08; dist=4.4; applyCam(); statusMsg('Câmera centralizada — de frente para a mesa, a assistente e o núcleo'); });
+  document.getElementById('resetCam').addEventListener('click',function(){
+    if(renderer.xr.isPresenting){ needsSpawnPlacement=true; statusMsg('Voltando para a posição inicial, em frente à mesa'); return; }
+    rig.position.set(0,0,0); rig.rotation.y=0; yaw=0; pitch=0.08; dist=4.4; applyCam();
+    statusMsg('Câmera centralizada — de frente para a mesa, a assistente e o núcleo');
+  });
+
+  // ================= NAVEGAÇÃO EM VR =================
+  // Teleporte com o raio do controle + marcador no chão, movimento suave no
+  // analógico esquerdo e giro em etapas (snap turn) no analógico direito.
+  // Tudo move o rig; a cabeça continua sendo a pose real do Quest dentro
+  // dele, respeitando o local-floor. Limites: não atravessa a mesa nem
+  // sai da sala.
+  var navCandidates=(typeof Map!=='undefined')?new Map():null;
+  var navRaycaster=new THREE.Raycaster();
+  navRaycaster.params.Line.threshold=0.01;
+  navRaycaster.params.Points.threshold=0.01;
+  panelOrder.forEach(function(p){ p.traverse(function(o){ o.userData.panelRef=p; }); });
+
+  // Anel verde no chão = posição inicial; anel âmbar = limite da sala
+  var spawnPad=new THREE.Mesh(new THREE.TorusGeometry(0.45,0.014,8,56), new THREE.MeshBasicMaterial({color:0x2dffb3, transparent:true, opacity:0.55}));
+  spawnPad.rotation.x=Math.PI/2; spawnPad.position.set(SPAWN_X,0.02,SPAWN_Z); scene.add(spawnPad);
+  var spawnDisc=new THREE.Mesh(new THREE.CircleGeometry(0.43,40), new THREE.MeshBasicMaterial({color:0x2dffb3, transparent:true, opacity:0.08, depthWrite:false}));
+  spawnDisc.rotation.x=-Math.PI/2; spawnDisc.position.set(SPAWN_X,0.015,SPAWN_Z); scene.add(spawnDisc);
+  var roomLimitRing=new THREE.Mesh(new THREE.TorusGeometry(ROOM_LIMIT,0.012,8,110), new THREE.MeshBasicMaterial({color:0xffb45e, transparent:true, opacity:0.20}));
+  roomLimitRing.rotation.x=Math.PI/2; roomLimitRing.position.y=0.02; scene.add(roomLimitRing);
+
+  // Raio + marcador de teleporte por controle (verde pode pousar, vermelho não)
+  function makeNavVisual(){
+    var lineGeo=new THREE.BufferGeometry();
+    lineGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(6),3));
+    var lineMat=new THREE.LineBasicMaterial({color:0x00e5ff, transparent:true, opacity:0.85});
+    var line=new THREE.Line(lineGeo,lineMat); line.frustumCulled=false; line.visible=false; scene.add(line);
+    var dot=new THREE.Mesh(new THREE.SphereGeometry(0.026,12,10), new THREE.MeshBasicMaterial({color:0xbffcff}));
+    dot.visible=false; scene.add(dot);
+    var marker=new THREE.Group();
+    var ringMat=new THREE.MeshBasicMaterial({color:0x2dffb3, transparent:true, opacity:0.95});
+    var discMat=new THREE.MeshBasicMaterial({color:0x2dffb3, transparent:true, opacity:0.22, depthWrite:false, side:THREE.DoubleSide});
+    var beamMat=new THREE.MeshBasicMaterial({color:0x2dffb3, transparent:true, opacity:0.35, depthWrite:false});
+    var ring=new THREE.Mesh(new THREE.TorusGeometry(0.28,0.018,10,48), ringMat); ring.rotation.x=Math.PI/2; marker.add(ring);
+    var inner=new THREE.Mesh(new THREE.TorusGeometry(0.13,0.010,8,36), ringMat); inner.rotation.x=Math.PI/2; marker.add(inner);
+    var disc=new THREE.Mesh(new THREE.CircleGeometry(0.27,40), discMat); disc.rotation.x=-Math.PI/2; disc.position.y=-0.004; marker.add(disc);
+    var pillar=new THREE.Mesh(new THREE.CylinderGeometry(0.016,0.016,0.55,10), beamMat); pillar.position.y=0.28; marker.add(pillar);
+    marker.visible=false; scene.add(marker);
+    return {line:line,lineMat:lineMat,dot:dot,marker:marker,ringMat:ringMat,discMat:discMat,beamMat:beamMat};
+  }
+  var navVisuals=[makeNavVisual(),makeNavVisual()];
+  function hideNavVisuals(){
+    navVisuals.forEach(function(v){ v.line.visible=false; v.dot.visible=false; v.marker.visible=false; });
+    if(navCandidates) navCandidates.clear();
+  }
+  function setVisualColor(v,hex){
+    v.lineMat.color.setHex(hex); v.ringMat.color.setHex(hex);
+    v.discMat.color.setHex(hex); v.beamMat.color.setHex(hex);
+  }
+
+  var _navQ=new THREE.Quaternion(), _navV=new THREE.Vector3();
+  function rotateY(x,z,theta){ var c=Math.cos(theta), s=Math.sin(theta); return {x:x*c+z*s, z:-x*s+z*c}; }
+  function viewerPose(frame){
+    if(!frame || !renderer.xr.isPresenting) return null;
+    var ref=renderer.xr.getReferenceSpace(); if(!ref) return null;
+    try{ return frame.getViewerPose(ref); }catch(e){ return null; }
+  }
+  function headWorldFromPose(pose){
+    var p=pose.transform.position; var r=rotateY(p.x,p.z,rig.rotation.y);
+    return new THREE.Vector3(rig.position.x+r.x, rig.position.y+p.y, rig.position.z+r.z);
+  }
+  function headForwardWorld(pose){
+    var o=pose.transform.orientation; _navQ.set(o.x,o.y,o.z,o.w);
+    _navV.set(0,0,-1).applyQuaternion(_navQ);
+    var r=rotateY(_navV.x,_navV.z,rig.rotation.y);
+    var len=Math.sqrt(r.x*r.x+r.z*r.z);
+    if(len<0.001) return new THREE.Vector3(0,0,-1);
+    return new THREE.Vector3(r.x/len,0,r.z/len);
+  }
+  // Coloca a CABEÇA em frente à mesa, olhando para a assistente, qualquer
+  // que seja a posição/orientação física dentro da área de jogo do Quest.
+  function placeAtSpawn(frame){
+    var pose=viewerPose(frame); if(!pose) return false;
+    var p=pose.transform.position, o=pose.transform.orientation;
+    _navQ.set(o.x,o.y,o.z,o.w); _navV.set(0,0,-1).applyQuaternion(_navQ);
+    var theta=rig.rotation.y;
+    if(Math.sqrt(_navV.x*_navV.x+_navV.z*_navV.z)>0.15){
+      theta=Math.PI-Math.atan2(_navV.x,_navV.z); // passar a olhar para -Z (mesa/assistente)
+      while(theta>Math.PI) theta-=Math.PI*2;
+      while(theta<-Math.PI) theta+=Math.PI*2;
+    }
+    rig.rotation.y=theta;
+    var r=rotateY(p.x,p.z,theta);
+    rig.position.x=SPAWN_X-r.x;
+    rig.position.z=SPAWN_Z-r.z;
+    // local-floor: o chão real manda na altura dos olhos. Sem ele (espaço
+    // local/viewer), os olhos ficam a ~1,6 m do chão da sala.
+    rig.position.y=(currentRefSpaceType==='local-floor')?0:(1.6-p.y);
+    lastHeadWorld=new THREE.Vector3(SPAWN_X, rig.position.y+p.y, SPAWN_Z);
+    return true;
+  }
+  // Empurra a cabeça para fora da mesa / para dentro da sala, mexendo no rig
+  function resolveBounds(head){
+    var r=Math.sqrt(head.x*head.x+head.z*head.z);
+    var tx=null, tz=null;
+    if(r<DESK_KEEP_OUT){
+      if(r<0.001){ tx=0; tz=DESK_KEEP_OUT; }
+      else { tx=head.x/r*DESK_KEEP_OUT; tz=head.z/r*DESK_KEEP_OUT; }
+    } else if(r>ROOM_LIMIT){ tx=head.x/r*ROOM_LIMIT; tz=head.z/r*ROOM_LIMIT; }
+    if(tx!==null){ rig.position.x+=tx-head.x; rig.position.z+=tz-head.z; head.x=tx; head.z=tz; }
+    return head;
+  }
+  function stickAxes(gp){
+    if(!gp||!gp.axes||gp.axes.length<2) return [0,0];
+    if(gp.axes.length>=4) return [gp.axes[2]||0, gp.axes[3]||0]; // xr-standard: analógico
+    return [gp.axes[0]||0, gp.axes[1]||0];
+  }
+  function deadzone(v){ var a=Math.abs(v); if(a<0.16) return 0; return (a-0.16)/0.84*(v<0?-1:1); }
+
+  function processNavigation(frame, dt, t){
+    if(!renderer.xr.isPresenting){ hideNavVisuals(); return; }
+    var pose=viewerPose(frame);
+    if(needsSpawnPlacement && placeAtSpawn(frame)){ needsSpawnPlacement=false; pose=viewerPose(frame); }
+    if(!pose){ hideNavVisuals(); return; }
+    var head=headWorldFromPose(pose);
+    var session=renderer.xr.getSession();
+    var sources=session?session.inputSources:[];
+    var left=null, right=null, gamepads=[];
+    for(var i=0;i<sources.length;i++){
+      var s=sources[i]; if(!s.gamepad) continue;
+      gamepads.push(s);
+      if(s.handedness==='left') left=s; else if(s.handedness==='right') right=s;
+    }
+    // Sem mão definida, usa a ordem; mas um controle só não vira os dois
+    // (senão o mesmo analógico andaria e giraria ao mesmo tempo)
+    if(!left) left=gamepads.filter(function(src){ return src.handedness!=='right'; })[0]||null;
+    if(!right) right=gamepads.filter(function(src){ return src!==left && src.handedness!=='left'; })[0]||null;
+
+    // Botão B/Y (secundário): voltar para a posição inicial
+    var recenterPressed=false;
+    gamepads.forEach(function(src){ var b=src.gamepad.buttons; if(b&&b[5]&&b[5].pressed) recenterPressed=true; });
+    if(recenterPressed && !recenterWasPressed){
+      if(placeAtSpawn(frame)){ head=headWorldFromPose(pose); statusMsg('De volta à posição inicial, em frente à mesa'); }
+    }
+    recenterWasPressed=recenterPressed;
+
+    // Movimento suave: analógico esquerdo, relativo à direção do olhar
+    if(left && dt>0){
+      var axes=stickAxes(left.gamepad);
+      var ax=deadzone(axes[0]), ay=deadzone(axes[1]);
+      if(ax!==0 || ay!==0){
+        var fwd=headForwardWorld(pose);
+        var mx=fwd.x*(-ay)+(-fwd.z)*ax;
+        var mz=fwd.z*(-ay)+(fwd.x)*ax;
+        var ml=Math.sqrt(mx*mx+mz*mz);
+        if(ml>1){ mx/=ml; mz/=ml; }
+        var speed=1.55; // m/s
+        rig.position.x+=mx*speed*dt;
+        rig.position.z+=mz*speed*dt;
+        head=headWorldFromPose(pose);
+      }
+    }
+    // Giro em etapas: analógico direito para o lado, 30° por vez, girando
+    // em torno da cabeça (não da origem) para não "orbitar" a sala
+    if(right){
+      var rx=stickAxes(right.gamepad)[0];
+      if(Math.abs(rx)>0.72 && snapReady){
+        snapReady=false;
+        var delta=(rx>0?-1:1)*Math.PI/6; // empurrar p/ direita = virar p/ direita
+        var newTheta=rig.rotation.y+delta;
+        var hp=pose.transform.position; var rr=rotateY(hp.x,hp.z,newTheta);
+        rig.position.x=head.x-rr.x; rig.position.z=head.z-rr.z; rig.rotation.y=newTheta;
+        head=headWorldFromPose(pose);
+      } else if(Math.abs(rx)<0.35) snapReady=true;
+    }
+    head=resolveBounds(head);
+    lastHeadWorld=head.clone();
+
+    // Raios, marcadores e destino de teleporte de cada controle
+    if(navCandidates) navCandidates.clear();
+    var ref=renderer.xr.getReferenceSpace();
+    navVisuals.forEach(function(v){ v.line.visible=false; v.dot.visible=false; v.marker.visible=false; });
+    gamepads.slice(0,2).forEach(function(src,idx){
+      var vis=navVisuals[idx]; if(!vis||!ref||!src.targetRaySpace) return;
+      var rp=null; try{ rp=frame.getPose(src.targetRaySpace, ref); }catch(e){}
+      if(!rp) return;
+      var op=rp.transform.position, oo=rp.transform.orientation;
+      var orot=rotateY(op.x,op.z,rig.rotation.y);
+      var origin=new THREE.Vector3(rig.position.x+orot.x, rig.position.y+op.y, rig.position.z+orot.z);
+      _navQ.set(oo.x,oo.y,oo.z,oo.w); _navV.set(0,0,-1).applyQuaternion(_navQ);
+      var drot=rotateY(_navV.x,_navV.z,rig.rotation.y);
+      var dir=new THREE.Vector3(drot.x,_navV.y,drot.z).normalize();
+      vis.dot.position.copy(origin); vis.dot.visible=true;
+
+      var cand={state:'none', point:null, panel:null};
+      var rayEnd=origin.clone().add(dir.clone().multiplyScalar(3.5));
+      var floorT=(dir.y<-0.03)?(-origin.y/dir.y):Infinity;
+      // Painel no caminho do raio tem prioridade: o gatilho seleciona o painel
+      navRaycaster.set(origin,dir); navRaycaster.far=8;
+      var hits=navRaycaster.intersectObjects(panelOrder.filter(function(p){return p.visible;}),true)
+        .filter(function(h){ return h.object && h.object.isMesh && h.object.userData.panelRef; });
+      if(hits.length && hits[0].distance<Math.min(floorT,8)){
+        cand.state='panel'; cand.panel=hits[0].object.userData.panelRef; rayEnd=hits[0].point.clone();
+        setVisualColor(vis,0xffb45e);
+      } else if(floorT!==Infinity && floorT<9){
+        var floorPoint=origin.clone().add(dir.clone().multiplyScalar(floorT));
+        var fr=Math.sqrt(floorPoint.x*floorPoint.x+floorPoint.z*floorPoint.z);
+        if(fr<=7.6){
+          cand.point=floorPoint.clone();
+          cand.state=(fr>=DESK_KEEP_OUT && fr<=ROOM_LIMIT)?'valid':'invalid';
+          rayEnd=floorPoint.clone();
+          var markerPos=floorPoint.clone(); markerPos.y=0.02;
+          // Raio batendo no tampo da mesa: marcador vermelho fica no tampo
+          if(cand.state==='invalid'){
+            var topT=(0.82-origin.y)/dir.y;
+            if(topT>0 && topT<floorT){
+              var topPoint=origin.clone().add(dir.clone().multiplyScalar(topT));
+              if(Math.sqrt(topPoint.x*topPoint.x+topPoint.z*topPoint.z)<1.5){
+                rayEnd=topPoint.clone(); markerPos=topPoint.clone(); markerPos.y=0.84;
+              }
+            }
+          }
+          vis.marker.position.copy(markerPos);
+          var pulse=1+Math.sin(t*6+idx*2)*0.07; vis.marker.scale.set(pulse,1,pulse);
+          vis.marker.visible=true;
+          setVisualColor(vis, cand.state==='valid'?0x2dffb3:0xff5a73);
+        } else setVisualColor(vis,0x00e5ff);
+      } else setVisualColor(vis,0x00e5ff);
+      var posAttr=vis.line.geometry.attributes.position;
+      posAttr.setXYZ(0,origin.x,origin.y,origin.z);
+      posAttr.setXYZ(1,rayEnd.x,rayEnd.y,rayEnd.z);
+      posAttr.needsUpdate=true;
+      vis.line.visible=true;
+      if(navCandidates) navCandidates.set(src,cand);
+    });
+  }
+
+  // Gatilho do controle confirma o teleporte / seleciona o painel;
+  // pinça da mão continua selecionando o painel em foco
+  function handleSelectStart(ev){
+    var src=ev?ev.inputSource:null;
+    if(src && src.hand){
+      var now=performance.now();
+      if(now-lastPinch<800) return; // pinça já contada pelo rastreio da mão
+      lastPinch=now; cycleFocus(); return;
+    }
+    var cand=(src&&navCandidates)?navCandidates.get(src):null;
+    if(cand && cand.state==='valid' && cand.point && lastHeadWorld){
+      rig.position.x+=cand.point.x-lastHeadWorld.x;
+      rig.position.z+=cand.point.z-lastHeadWorld.z;
+      lastHeadWorld.x=cand.point.x; lastHeadWorld.z=cand.point.z;
+      statusMsg('Teleporte feito — você pousou onde estava o marcador verde');
+      return;
+    }
+    if(cand && cand.state==='invalid'){
+      statusMsg('Ali não dá para pousar: é a mesa ou está fora do limite da sala (marcador vermelho)');
+      return;
+    }
+    if(cand && cand.state==='panel' && cand.panel){
+      if(cand.panel===focused) cycleFocus();
+      else { setFocus(cand.panel); statusMsg('Painel selecionado com o raio do controle'); }
+      return;
+    }
+    cycleFocus();
+  }
 
   // ---- VR + gestos com as mãos (WebXR hand tracking) ----
   var vrBtn=document.getElementById('vrBtn');
@@ -665,9 +905,17 @@
   // inclusive quando o usuário sai pelo botão do sistema do Quest.
   renderer.xr.addEventListener('sessionstart', function(){
     vrBtn.disabled=false; vrBtn.textContent='Sair do VR'; vrBtn.classList.add('in-session');
+    // Posição inicial provisória em frente à mesa; no primeiro quadro com a
+    // pose real da cabeça ela é refinada (placeAtSpawn) para a cabeça cair
+    // exatamente no ponto inicial, olhando para a assistente.
+    rig.rotation.y=0; rig.position.set(SPAWN_X,0,SPAWN_Z);
+    needsSpawnPlacement=true;
   });
   renderer.xr.addEventListener('sessionend', function(){
     vrResetButton();
+    needsSpawnPlacement=false;
+    rig.position.set(0,0,0); rig.rotation.y=0;
+    hideNavVisuals(); applyCam();
     vrLog('Sessão de VR encerrada. Toque em Entrar em VR para voltar à sala.','');
   });
   vrBtn.addEventListener('click', async function(){
@@ -696,15 +944,15 @@
         if(gl && gl.makeXRCompatible){ await gl.makeXRCompatible(); vrLog('Contexto WebGL confirmado como compatível com XR.',''); }
       }catch(e){ vrLog('makeXRCompatible falhou: <b>'+errText(e)+'</b>','err'); }
       var session=await startXRSession();
-      session.addEventListener('select', function(){ cycleFocus(); });
+      session.addEventListener('selectstart', handleSelectStart);
       session.addEventListener('end', function(){
         vrResetButton();
         vrLog('Sessão de VR encerrada. Toque em Entrar em VR para voltar à sala.','');
       });
-      var usedSpace=await attachSession(session);
+      var usedSpace=await attachSession(session); currentRefSpaceType=usedSpace;
       vrBusy=false; vrBtn.disabled=false; vrBtn.textContent='Sair do VR'; vrBtn.classList.add('in-session');
-      vrLog('<b>Você entrou em VR.</b> Olhe ao redor da mesa: pinça seleciona o painel em foco, duas mãos afastando expandem a camada, braços bem abertos espalham a nuvem de átomos.','ok');
-      statusEl.textContent='Você entrou em VR (espaço de referência: '+usedSpace+') — olhe ao redor da mesa e use os gestos com as mãos.';
+      vrLog('<b>Você entrou em VR, em frente à mesa, olhando para a assistente.</b> Teleporte: aponte o raio do controle para o chão e aperte o gatilho quando o marcador estiver verde (vermelho = mesa ou fora do limite). Analógico esquerdo anda, analógico direito gira em etapas, botão B/Y volta para a frente da mesa. Gatilho num painel seleciona o painel; pinça com a mão também.','ok');
+      statusEl.textContent='Você entrou em VR (espaço de referência: '+usedSpace+'), em frente à mesa — teleporte com o raio + gatilho, ande no analógico esquerdo e gire no direito.';
     }catch(err){
       vrResetButton();
       vrLog('<b>Não consegui entrar em VR.</b> Motivo exato do navegador: <b>'+errText(err)+'</b>.'+xrErrorHint(err),'err');
@@ -736,21 +984,20 @@
         if(vThumb.distanceTo(vIndex)<0.022 && now-lastPinch>1000){ lastPinch=now; cycleFocus(); }
       }
     }
-    // Duas mãos: afastar = expandir camada • braços bem abertos = espalhar átomos
+    // Duas mãos afastando = expandir a camada; braços bem abertos = sala inteira
     if(wrists.length>=2 && now-lastHandsAction>1600){
       var d=Math.sqrt(Math.pow(wrists[0].x-wrists[1].x,2)+Math.pow(wrists[0].y-wrists[1].y,2)+Math.pow(wrists[0].z-wrists[1].z,2));
-      if(d>0.85 && spreadTarget<0.5){ lastHandsAction=now; setSpread(true); }
+      if(d>0.85 && layerIndex<2){ lastHandsAction=now; setLayer(2); pulseCore(); }
       else if(d>0.5 && layerIndex<2){ lastHandsAction=now; setLayer(layerIndex+1); pulseCore(); }
-      else if(d<0.22 && spreadTarget>0.5){ lastHandsAction=now; setSpread(false); }
     }
   }
 
   addEventListener('resize',function(){ camera.aspect=innerWidth/innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth,innerHeight); });
 
-  var clock=new THREE.Clock();
+  var clock=new THREE.Clock(); var lastT=0;
   var reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
   function animate(time, frame){
-    var t=clock.getElapsedTime();
+    var t=clock.getElapsedTime(); var dt=Math.min(0.05, Math.max(0, t-lastT)); lastT=t;
     deskRing1.rotation.z=t*0.4; deskRing2.rotation.z=-t*0.6; deskRing3.rotation.z=t*0.9;
     miniRing.rotation.z=t*0.8; mini.rotation.y=t*0.15;
     coreWire.rotation.y=t*0.7; coreWire.rotation.x=t*0.3; coreIco.rotation.y=-t*0.9; coreIco.rotation.z=t*0.4;
@@ -758,16 +1005,6 @@
     coreRingB.rotation.z=-t*0.7; coreRingC.rotation.x=-t*0.45;
     satPivot.rotation.y=t*1.4; satRing.rotation.z=t*0.8;
     core.position.y=1.62+Math.sin(t*1.8)*0.03;
-    atoms.position.copy(core.position); atoms.rotation.y=t*0.25;
-    // Nuvem de átomos: interpola entre compacta e espalhada pela sala
-    spread += (spreadTarget-spread)*0.045;
-    var grow=1+spread*8.5;
-    for(var k=0;k<ATOMS;k++){
-      atomPos[k*3]=atomBase[k*3]*grow;
-      atomPos[k*3+1]=atomBase[k*3+1]*grow*(1+spread*0.7);
-      atomPos[k*3+2]=atomBase[k*3+2]*grow;
-    }
-    atomGeo.attributes.position.needsUpdate=true;
     // Camadas parede / ar sobem e descem suavemente
     wallLevel += (wallTarget-wallLevel)*0.05; airLevel += (airTarget-airLevel)*0.05;
     setGroupOpacity(wallMats, wallLevel); setGroupOpacity(airMats, airLevel);
@@ -791,7 +1028,6 @@
       var hf=holoFaceTarget+Math.sin(t*0.5)*0.08;
       holo.rotation.y += (hf-holo.rotation.y)*0.04;
       orbit1.rotation.z=t*0.8; orbit2.rotation.z=-t*0.6;
-      holoParticles.rotation.y=t*0.35;
       beam.material.opacity=0.10+Math.abs(Math.sin(t*2))*0.05;
       beamCore.material.opacity=0.13+Math.abs(Math.sin(t*2.6))*0.07;
       projRing.rotation.z=t*0.9; projRing2.rotation.z=-t*1.3;
@@ -806,6 +1042,7 @@
       speakRing.material.opacity=(1-speakT)*0.7;
       speakRing.position.y=1.15+speakT*0.25;
     } else speakRing.material.opacity=0;
+    processNavigation(frame, dt, t);
     handleHands(frame);
     renderer.render(scene,camera);
   }
