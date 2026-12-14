@@ -226,15 +226,16 @@
     scene.add(cloud); clouds.push(cloud);
   });
 
-  // Piso claro e brilhante, com anéis e grade suave
+  // Piso um pouco mais escuro e fosco (pedido do usuário: o claro
+  // refletia demais), com anéis e grade suaves e discretos
   var floor=new THREE.Mesh(new THREE.CircleGeometry(7.85,64),
-    new THREE.MeshStandardMaterial({color:0xd7e3ea, roughness:0.22, metalness:0.08}));
+    new THREE.MeshStandardMaterial({color:0x93a9b8, roughness:0.92, metalness:0}));
   floor.rotation.x=-Math.PI/2; scene.add(floor);
-  var grid=new THREE.PolarGridHelper(7.8,16,8,64,0x7fc7dd,0xb9d2de);
-  grid.position.y=0.01; grid.material.transparent=true; grid.material.opacity=0.32; scene.add(grid);
+  var grid=new THREE.PolarGridHelper(7.8,16,8,64,0x6fa8bf,0x87a3b4);
+  grid.position.y=0.01; grid.material.transparent=true; grid.material.opacity=0.18; scene.add(grid);
   [2.6,4.6,6.4].forEach(function(rr){
     var fring=new THREE.Mesh(new THREE.TorusGeometry(rr,0.012,8,90),
-      new THREE.MeshBasicMaterial({color:0x9fd4e6, transparent:true, opacity:0.5}));
+      new THREE.MeshBasicMaterial({color:0x8fc3d8, transparent:true, opacity:0.32}));
     fring.rotation.x=Math.PI/2; fring.position.y=0.012; scene.add(fring);
   });
   var deskShadow=new THREE.Mesh(new THREE.CircleGeometry(1.95,40),
