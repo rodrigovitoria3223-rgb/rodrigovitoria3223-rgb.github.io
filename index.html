@@ -72,7 +72,7 @@
 <header class="hud-top">
   <div>
     <h1>Sala de Trabalho <span>Virtual</span></h1>
-    <p>Sala clara, com <b>parede curva de vidro</b> para as montanhas nevadas lá fora. Aperte <b>X/A</b> no controle — ou o botão Parede de vidro abaixo — para fechar o vidro e virar parede comum. Mesa-âncora no centro e a assistente em holograma azul de <b>corpo inteiro</b> sobre a base projetora.</p>
+    <p>Sala clara, <b>parede curva de vidro</b> e <b>interior curvo</b> com consoles em arco. <b>X/A</b> abre e fecha o vidro.</p>
   </div>
   <div class="badge"><i></i> Sistema online</div>
 </header>
@@ -164,6 +164,50 @@
   var solidCyan=function(op){ return new THREE.MeshBasicMaterial({color:0x00e5ff, transparent:true, opacity:op||0.22}); };
   function collectMats(group){ var m=[]; group.traverse(function(o){ if(o.material) m.push({mat:o.material, base:(o.material.opacity!==undefined?o.material.opacity:1)}); }); return m; }
   function setGroupOpacity(mats,f){ mats.forEach(function(e){ e.mat.opacity=e.base*f; }); }
+  // ---- Formas arredondadas do interior (nada de caixas quadradas) ----
+  // Laje com cantos arredondados no plano e bordas chanfradas suaves.
+  // Nasce com a base em y=0 e sobe até y=h; largura em x, profundidade em z.
+  function roundedSlab(w,d,h,r,mat){
+    r=Math.min(r,w/2-0.01,d/2-0.01);
+    var sh=new THREE.Shape(); var x=-w/2, y=-d/2;
+    sh.moveTo(x+r,y); sh.lineTo(x+w-r,y); sh.quadraticCurveTo(x+w,y,x+w,y+r);
+    sh.lineTo(x+w,y+d-r); sh.quadraticCurveTo(x+w,y+d,x+w-r,y+d);
+    sh.lineTo(x+r,y+d); sh.quadraticCurveTo(x,y+d,x,y+d-r);
+    sh.lineTo(x,y+r); sh.quadraticCurveTo(x,y,x+r,y);
+    var bev=Math.min(0.02,h*0.3);
+    var geo=new THREE.ExtrudeGeometry(sh,{depth:Math.max(0.005,h-bev*2),bevelEnabled:true,bevelThickness:bev,bevelSize:bev*0.9,bevelSegments:2,curveSegments:10});
+    geo.rotateX(-Math.PI/2); geo.translate(0,bev,0);
+    return new THREE.Mesh(geo,mat);
+  }
+  // Laje em arco (setor de anel): bancadas e consoles que acompanham a
+  // curvatura da parede de vidro. O ângulo segue o plano do desenho:
+  // a=PI/2 aponta para a frente da sala (-Z), a=-PI/2 para o fundo (+Z).
+  function arcSlab(rIn,rOut,h,aStart,aLen,mat){
+    var sh=new THREE.Shape();
+    sh.absarc(0,0,rOut,aStart,aStart+aLen,false);
+    sh.absarc(0,0,rIn,aStart+aLen,aStart,true);
+    sh.closePath();
+    var geo=new THREE.ExtrudeGeometry(sh,{depth:h,bevelEnabled:false,curveSegments:42});
+    geo.rotateX(-Math.PI/2);
+    return new THREE.Mesh(geo,mat);
+  }
+  // Coluna vertical arredondada com pontas esféricas (montantes, ribs)
+  function roundPost(r,h,mat){
+    var g=new THREE.Group();
+    var body=new THREE.Mesh(new THREE.CylinderGeometry(r,r,h,14),mat); g.add(body);
+    [-h/2,h/2].forEach(function(yy){
+      var cap=new THREE.Mesh(new THREE.SphereGeometry(r,14,10),mat);
+      cap.position.y=yy; g.add(cap);
+    });
+    return g;
+  }
+  var warmPanelMat=new THREE.MeshStandardMaterial({color:0xf1ece3, roughness:0.85, metalness:0, side:THREE.DoubleSide});
+  var softBlueMat=new THREE.MeshStandardMaterial({color:0xd7e3e8, roughness:0.85, metalness:0, side:THREE.DoubleSide});
+  var woodMat=new THREE.MeshStandardMaterial({color:0xc7a37c, roughness:0.65, metalness:0.05});
+  var fabricMat=new THREE.MeshStandardMaterial({color:0x7e9aa6, roughness:0.95, metalness:0, side:THREE.DoubleSide});
+  var fabricWarmMat=new THREE.MeshStandardMaterial({color:0xb8a88f, roughness:0.95, metalness:0, side:THREE.DoubleSide});
+  var glowWarmMat=new THREE.MeshBasicMaterial({color:0xffd9a3, transparent:true, opacity:0.9, side:THREE.DoubleSide});
+  var glowSoftMat=new THREE.MeshBasicMaterial({color:0x9fe0f2, transparent:true, opacity:0.75, side:THREE.DoubleSide});
 
   // ---- Sala clara: parede curva de vidro panorâmica, montanhas lá fora,
   // teto redondo escuro com anel de luz (como a referência do usuário) ----
@@ -241,6 +285,18 @@
   var deskShadow=new THREE.Mesh(new THREE.CircleGeometry(1.95,40),
     new THREE.MeshBasicMaterial({color:0x0e161e, transparent:true, opacity:0.22, depthWrite:false}));
   deskShadow.rotation.x=-Math.PI/2; deskShadow.position.y=0.013; scene.add(deskShadow);
+  // Zona redonda fosca ao redor da mesa (só um tom acima do grafite, sem
+  // reflexo) com borda de luz quente acompanhando o círculo
+  var rug=new THREE.Mesh(new THREE.CircleGeometry(3.3,56),
+    new THREE.MeshStandardMaterial({color:0x2e3b47, roughness:1, metalness:0}));
+  rug.rotation.x=-Math.PI/2; rug.position.y=0.008; scene.add(rug);
+  var rugEdge=new THREE.Mesh(new THREE.TorusGeometry(3.3,0.016,8,90),
+    new THREE.MeshBasicMaterial({color:0xffd9a3, transparent:true, opacity:0.32}));
+  rugEdge.rotation.x=Math.PI/2; rugEdge.position.y=0.016; scene.add(rugEdge);
+  // Filete de luz embutido no piso, em arco, seguindo a parede de vidro
+  var floorArc=arcSlab(5.86,5.93,0.012,Math.PI/2-1.15,2.3,
+    new THREE.MeshBasicMaterial({color:0x9fe0f2, transparent:true, opacity:0.4}));
+  floorArc.position.y=0.012; scene.add(floorArc);
 
   // ---- Parede curva de vidro (frente + laterais) e parede comum atrás ----
   var GLASS_R=7.6, GLASS_START=Math.PI*0.22, GLASS_LEN=Math.PI*1.56;
@@ -263,7 +319,7 @@
   arcBand(GLASS_R+0.02,0.2,4.7,frameMat,GLASS_START,GLASS_LEN);         // faixa do teto
   for(var mi=0;mi<=12;mi++){                                            // montantes verticais
     var mth=GLASS_START+GLASS_LEN*mi/12;
-    var post=new THREE.Mesh(new THREE.BoxGeometry(0.1,4.35,0.1), frameMat);
+    var post=roundPost(0.055,4.35,frameMat);
     post.position.set(Math.sin(mth)*GLASS_R,2.42,Math.cos(mth)*GLASS_R); scene.add(post);
   }
   // Parede comum fixa atrás (onde não há vidro), com filete de luz
@@ -272,6 +328,75 @@
   backWall.position.y=2.31; scene.add(backWall);
   arcBand(GLASS_R-0.03,0.06,3.15,new THREE.MeshBasicMaterial({color:0x9fe0f2, transparent:true, opacity:0.85, side:THREE.DoubleSide}),BACK_START,BACK_LEN);
   arcBand(GLASS_R+0.02,0.28,0.14,lightBandMat,BACK_START,BACK_LEN);
+  // ---- Interior curvo: revestimento em painéis curvos na parede do fundo,
+  // acompanhando a mesma curvatura do vidro, com ribs arredondadas entre
+  // eles e filetes de luz embutida seguindo os arcos ----
+  for(var wp=0;wp<5;wp++){
+    var segLen=BACK_LEN/5;
+    arcBand(GLASS_R-0.14,3.05,2.02, wp%2?softBlueMat:warmPanelMat,
+      BACK_START+wp*segLen+0.022, segLen-0.044);
+    var ribTh=BACK_START+wp*segLen;
+    var rib=roundPost(0.07,3.3,woodMat);
+    rib.position.set(Math.sin(ribTh)*(GLASS_R-0.16),2.02,Math.cos(ribTh)*(GLASS_R-0.16));
+    scene.add(rib);
+  }
+  arcBand(GLASS_R-0.17,0.035,3.62,glowWarmMat,BACK_START+0.03,BACK_LEN-0.06); // luz quente no topo dos painéis
+  arcBand(GLASS_R-0.17,0.03,0.46,glowSoftMat,BACK_START+0.03,BACK_LEN-0.06);  // luz suave junto ao piso
+  arcBand(GLASS_R-0.1,0.16,4.42,warmPanelMat,BACK_START,BACK_LEN);            // sanca curva parede→teto
+  // Bancada curva de estar ao longo da parede do fundo, com almofadas em
+  // segmentos e luz embutida na frente
+  var backBench=arcSlab(6.5,7.34,0.4,-Math.PI/2-0.58,1.16,woodMat); scene.add(backBench);
+  var backBenchGlow=arcSlab(6.46,6.51,0.03,-Math.PI/2-0.55,1.1,glowWarmMat);
+  backBenchGlow.position.y=0.16; scene.add(backBenchGlow);
+  for(var bs=0;bs<5;bs++){
+    var cushion=arcSlab(6.58,7.26,0.15,-Math.PI/2-0.5+bs*0.205,0.185, bs%2?fabricWarmMat:fabricMat);
+    cushion.position.y=0.4; scene.add(cushion);
+  }
+  var backRest=arcSlab(7.04,7.32,0.58,-Math.PI/2-0.52,1.04,fabricMat);
+  backRest.position.y=0.52; scene.add(backRest);
+  // Bancada baixa curva na frente, junto ao vidro, entre os consoles —
+  // sentar olhando as montanhas; não bloqueia a vista nem a passagem
+  var frontBench=arcSlab(6.68,7.36,0.38,Math.PI/2-0.5,1.0,woodMat); scene.add(frontBench);
+  var frontGlow=arcSlab(6.64,6.69,0.03,Math.PI/2-0.47,0.94,glowWarmMat);
+  frontGlow.position.y=0.15; scene.add(frontGlow);
+  for(var fs=0;fs<4;fs++){
+    var fCushion=arcSlab(6.76,7.28,0.14,Math.PI/2-0.44+fs*0.23,0.205, fs%2?fabricMat:fabricWarmMat);
+    fCushion.position.y=0.38; scene.add(fCushion);
+  }
+  // Poltronas de leitura com encosto curvo + mesinhas redondas, para ficar
+  // bastante tempo pesquisando sem cansar
+  function makeLoungeChair(x,z,rotY){
+    var g=new THREE.Group();
+    var seat=roundedSlab(0.62,0.58,0.16,0.2,fabricMat); seat.position.y=0.34; g.add(seat);
+    var shell=new THREE.Mesh(new THREE.CylinderGeometry(0.42,0.46,0.72,24,1,true,-1.0,2.0), fabricMat);
+    shell.position.set(0,0.82,-0.08); g.add(shell);
+    var shellRim=new THREE.Mesh(new THREE.TorusGeometry(0.42,0.028,10,32,2.0), fabricWarmMat);
+    shellRim.rotation.x=Math.PI/2; shellRim.rotation.z=Math.PI/2-1.0;
+    shellRim.position.set(0,1.18,-0.08); g.add(shellRim);
+    [-0.34,0.34].forEach(function(ax){
+      var arm=new THREE.Mesh(new THREE.CylinderGeometry(0.045,0.045,0.5,12), fabricWarmMat);
+      arm.rotation.x=Math.PI/2; arm.position.set(ax,0.66,0.02); g.add(arm);
+      var armPost=new THREE.Mesh(new THREE.CylinderGeometry(0.032,0.032,0.24,10), woodMat);
+      armPost.position.set(ax,0.52,0.2); g.add(armPost);
+    });
+    var stem=new THREE.Mesh(new THREE.CylinderGeometry(0.05,0.07,0.3,14), frameMat);
+    stem.position.y=0.19; g.add(stem);
+    var foot=new THREE.Mesh(new THREE.CylinderGeometry(0.3,0.33,0.05,28), frameMat);
+    foot.position.y=0.025; g.add(foot);
+    g.position.set(x,0,z); g.rotation.y=rotY; scene.add(g);
+  }
+  makeLoungeChair(-4.7,2.85,-1.02);
+  makeLoungeChair(4.7,2.85,1.02);
+  [[-5.65,1.75],[5.65,1.75]].forEach(function(tp){
+    var tTop=new THREE.Mesh(new THREE.CylinderGeometry(0.34,0.34,0.045,32), woodMat);
+    tTop.position.set(tp[0],0.58,tp[1]); scene.add(tTop);
+    var tRim=new THREE.Mesh(new THREE.TorusGeometry(0.34,0.02,10,40), woodMat);
+    tRim.rotation.x=Math.PI/2; tRim.position.set(tp[0],0.58,tp[1]); scene.add(tRim);
+    var tStem=new THREE.Mesh(new THREE.CylinderGeometry(0.035,0.05,0.54,12), frameMat);
+    tStem.position.set(tp[0],0.29,tp[1]); scene.add(tStem);
+    var tFoot=new THREE.Mesh(new THREE.CylinderGeometry(0.22,0.24,0.04,24), frameMat);
+    tFoot.position.set(tp[0],0.02,tp[1]); scene.add(tFoot);
+  });
 
   // ---- Teto redondo escuro com anel circular e luzes embutidas ----
   var ceiling=new THREE.Mesh(new THREE.CircleGeometry(7.85,64),
@@ -302,42 +427,68 @@
     }
   });
 
-  // ---- Mesas de trabalho claras nas laterais, junto ao vidro ----
+  // ---- Consoles curvos de trabalho nas laterais, junto ao vidro ----
+  // Tampo em arco acompanhando a parede de vidro, frente curva com luz
+  // embutida, monitores e cadeiras de cantos arredondados — nada quadrado.
   function makeConsole(x,z,rotY){
     var g=new THREE.Group();
     var topMat=new THREE.MeshStandardMaterial({color:0xf2f5f7, roughness:0.35, metalness:0.08});
     var darkMat=new THREE.MeshStandardMaterial({color:0x22303d, roughness:0.5, metalness:0.4});
-    var ctop=new THREE.Mesh(new THREE.BoxGeometry(2.7,0.09,0.75), topMat); ctop.position.y=0.76; g.add(ctop);
-    [-1.24,1.24].forEach(function(lx){
-      var leg=new THREE.Mesh(new THREE.BoxGeometry(0.08,0.72,0.66), topMat);
-      leg.position.set(lx,0.38,0); g.add(leg);
+    // Tampo em arco: setor de anel com o centro voltado para quem senta
+    var ctop=arcSlab(1.25,1.98,0.09,-Math.PI/2-0.83,1.66,topMat);
+    ctop.position.set(0,0.72,-1.6); g.add(ctop);
+    // Borda frontal arredondada do tampo (tubo seguindo o arco)
+    var edgeGlow=arcSlab(1.93,1.99,0.028,-Math.PI/2-0.8,1.6,glowWarmMat);
+    edgeGlow.position.set(0,0.685,-1.6); g.add(edgeGlow);
+    // Frente curva do console (painel em arco) com filete de luz embaixo
+    var apron=arcSlab(1.78,1.9,0.44,-Math.PI/2-0.74,1.48,warmPanelMat);
+    apron.position.set(0,0.24,-1.6); g.add(apron);
+    var apronGlow=arcSlab(1.88,1.92,0.025,-Math.PI/2-0.7,1.4,glowSoftMat);
+    apronGlow.position.set(0,0.2,-1.6); g.add(apronGlow);
+    // Pés redondos com base em disco
+    [-1.02,1.02].forEach(function(lx){
+      var leg=new THREE.Mesh(new THREE.CylinderGeometry(0.055,0.07,0.7,14), topMat);
+      leg.position.set(lx,0.36,-0.22); g.add(leg);
+      var foot=new THREE.Mesh(new THREE.CylinderGeometry(0.17,0.19,0.04,24), darkMat);
+      foot.position.set(lx,0.02,-0.22); g.add(foot);
     });
-    var modesty=new THREE.Mesh(new THREE.BoxGeometry(2.4,0.42,0.04), topMat);
-    modesty.position.set(0,0.5,-0.3); g.add(modesty);
     [-0.68,0.68].forEach(function(mx){
-      var screen=new THREE.Mesh(new THREE.BoxGeometry(0.8,0.48,0.04), darkMat);
-      screen.position.set(mx,1.2,-0.16); g.add(screen);
-      var display=new THREE.Mesh(new THREE.PlaneGeometry(0.74,0.42),
+      var ang=Math.asin(mx/1.6); // cada posto acompanha o arco do tampo
+      var mz=1.6*Math.cos(ang)-1.6;
+      // Monitor de cantos arredondados, virado para o posto
+      var mon=new THREE.Group(); mon.position.set(mx,1.22,mz-0.14); mon.rotation.y=ang;
+      var bezel=roundedSlab(0.84,0.05,0.52,0.07,darkMat); bezel.position.y=-0.26; mon.add(bezel);
+      var display=new THREE.Mesh(new THREE.PlaneGeometry(0.76,0.44),
         new THREE.MeshBasicMaterial({color:0x1d5a74}));
-      display.position.set(mx,1.2,-0.135); g.add(display);
+      display.position.z=0.032; mon.add(display);
       var dline=new THREE.Mesh(new THREE.PlaneGeometry(0.6,0.035),
         new THREE.MeshBasicMaterial({color:0x7fe6ff}));
-      dline.position.set(mx,1.32,-0.133); g.add(dline);
-      var neckM=new THREE.Mesh(new THREE.BoxGeometry(0.07,0.34,0.05), darkMat);
-      neckM.position.set(mx,0.96,-0.18); g.add(neckM);
-      var chairSeat=new THREE.Mesh(new THREE.BoxGeometry(0.52,0.07,0.5), darkMat);
-      chairSeat.position.set(mx,0.48,0.72); g.add(chairSeat);
-      var chairBack=new THREE.Mesh(new THREE.BoxGeometry(0.52,0.58,0.06), darkMat);
-      chairBack.position.set(mx,0.86,0.98); chairBack.rotation.x=0.12; g.add(chairBack);
-      var chairStem=new THREE.Mesh(new THREE.CylinderGeometry(0.035,0.035,0.44,10), darkMat);
-      chairStem.position.set(mx,0.24,0.72); g.add(chairStem);
-      var chairBase=new THREE.Mesh(new THREE.CylinderGeometry(0.27,0.29,0.04,20), darkMat);
-      chairBase.position.set(mx,0.02,0.72); g.add(chairBase);
+      dline.position.set(0,0.12,0.034); mon.add(dline);
+      var dline2=new THREE.Mesh(new THREE.PlaneGeometry(0.48,0.028),
+        new THREE.MeshBasicMaterial({color:0x9fe0f2, transparent:true, opacity:0.7}));
+      dline2.position.set(-0.06,0.02,0.034); mon.add(dline2);
+      var neckM=new THREE.Mesh(new THREE.CylinderGeometry(0.032,0.042,0.34,12), darkMat);
+      neckM.position.set(0,-0.32,-0.03); mon.add(neckM);
+      var monBase=roundedSlab(0.34,0.22,0.03,0.09,darkMat);
+      monBase.position.set(0,-0.41,0.0); mon.add(monBase);
+      g.add(mon);
+      // Cadeira com assento arredondado e encosto curvo em concha
+      var chair=new THREE.Group(); chair.position.set(mx,0,mz+0.78); chair.rotation.y=ang;
+      var seat=roundedSlab(0.54,0.5,0.09,0.18,darkMat); seat.position.y=0.44; chair.add(seat);
+      var cushionTop=roundedSlab(0.48,0.44,0.05,0.16,fabricMat); cushionTop.position.y=0.52; chair.add(cushionTop);
+      var back=new THREE.Mesh(new THREE.CylinderGeometry(0.36,0.4,0.56,22,1,true,-0.95,1.9),
+        new THREE.MeshStandardMaterial({color:0x2b3d4c, roughness:0.7, metalness:0.1, side:THREE.DoubleSide}));
+      back.position.set(0,0.9,-0.06); chair.add(back);
+      var stem=new THREE.Mesh(new THREE.CylinderGeometry(0.035,0.045,0.42,12), darkMat);
+      stem.position.y=0.23; chair.add(stem);
+      var cbase=new THREE.Mesh(new THREE.CylinderGeometry(0.27,0.3,0.045,26), darkMat);
+      cbase.position.y=0.023; chair.add(cbase);
+      g.add(chair);
     });
     g.position.set(x,0,z); g.rotation.y=rotY; scene.add(g);
   }
-  makeConsole(-6.05,-3.0,0.62);
-  makeConsole(6.05,-3.0,-0.62);
+  makeConsole(-6.0,-2.95,0.62);
+  makeConsole(6.0,-2.95,-0.62);
 
   // ---- Controle do vidro: estado, botão flutuante na sala e botão da página ----
   // Vidro aberto = transparente, vê as montanhas. Fechado = opaco, parede comum.
@@ -399,10 +550,20 @@
 
   // ================= MESA-ÂNCORA (baixa, altura da cintura) =================
   var desk=new THREE.Group(); scene.add(desk);
-  var base=new THREE.Mesh(new THREE.CylinderGeometry(0.8,1.15,0.72,8), new THREE.MeshStandardMaterial({color:0x8fa5b3, roughness:0.3, metalness:0.85, emissive:0x1a0f02, emissiveIntensity:0.25}));
-  base.position.y=0.36; desk.add(base);
-  var top=new THREE.Mesh(new THREE.CylinderGeometry(1.5,1.5,0.08,48), new THREE.MeshStandardMaterial({color:0x2a6d8a, roughness:0.15, metalness:0.55, emissive:0x0a4a63, emissiveIntensity:0.75, transparent:true, opacity:0.96}));
-  top.position.y=0.78; desk.add(top);
+  // Base torneada em perfil curvo (lathe), sem faces planas de prisma
+  var basePts=[[0.02,0],[0.92,0],[1.06,0.07],[0.94,0.24],[0.79,0.46],[0.8,0.6],[0.95,0.71],[1.08,0.75]].map(function(pt){ return new THREE.Vector2(pt[0],pt[1]); });
+  var base=new THREE.Mesh(new THREE.LatheGeometry(basePts,48), new THREE.MeshStandardMaterial({color:0x9db2c0, roughness:0.32, metalness:0.8, emissive:0x1a0f02, emissiveIntensity:0.2}));
+  desk.add(base);
+  var baseGlow=new THREE.Mesh(new THREE.TorusGeometry(1.0,0.014,8,72), glowWarmMat);
+  baseGlow.rotation.x=Math.PI/2; baseGlow.position.y=0.09; desk.add(baseGlow);
+  var topMatDesk=new THREE.MeshStandardMaterial({color:0x2a6d8a, roughness:0.15, metalness:0.55, emissive:0x0a4a63, emissiveIntensity:0.75, transparent:true, opacity:0.96});
+  var top=new THREE.Mesh(new THREE.CylinderGeometry(1.48,1.42,0.07,56), topMatDesk);
+  top.position.y=0.785; desk.add(top);
+  // Borda do tampo totalmente arredondada (toro) + saia curva por baixo
+  var topRim=new THREE.Mesh(new THREE.TorusGeometry(1.47,0.045,14,80), topMatDesk);
+  topRim.rotation.x=Math.PI/2; topRim.position.y=0.785; desk.add(topRim);
+  var topSkirt=new THREE.Mesh(new THREE.TorusGeometry(1.24,0.05,12,72), topMatDesk);
+  topSkirt.rotation.x=Math.PI/2; topSkirt.position.y=0.73; desk.add(topSkirt);
   var deskRing1=new THREE.Mesh(new THREE.TorusGeometry(1.53,0.026,10,90), new THREE.MeshBasicMaterial({color:0x00e5ff})); deskRing1.rotation.x=Math.PI/2; deskRing1.position.y=0.83; desk.add(deskRing1);
   var deskRing2=new THREE.Mesh(new THREE.TorusGeometry(1.14,0.016,10,80), new THREE.MeshBasicMaterial({color:0x7df9ff})); deskRing2.rotation.x=Math.PI/2; deskRing2.position.y=0.85; desk.add(deskRing2);
   var deskRing3=new THREE.Mesh(new THREE.TorusGeometry(0.6,0.013,10,60), new THREE.MeshBasicMaterial({color:0xffb45e})); deskRing3.rotation.x=Math.PI/2; deskRing3.position.y=0.86; desk.add(deskRing3);
@@ -466,6 +627,10 @@
   projBody.position.y=0.028; projBase.add(projBody);
   var projDark=new THREE.Mesh(new THREE.CylinderGeometry(0.335,0.35,0.018,40), new THREE.MeshStandardMaterial({color:0x232a33, roughness:0.4, metalness:0.9}));
   projDark.position.y=0.009; projBase.add(projDark);
+  var projTop=new THREE.Mesh(new THREE.CylinderGeometry(0.295,0.31,0.02,40), new THREE.MeshStandardMaterial({color:0x14181d, roughness:0.35, metalness:0.7}));
+  projTop.position.y=0.058; projBase.add(projTop);
+  var projRim=new THREE.Mesh(new THREE.TorusGeometry(0.325,0.012,10,52), new THREE.MeshStandardMaterial({color:0xc7d2db, roughness:0.22, metalness:0.95}));
+  projRim.rotation.x=Math.PI/2; projRim.position.y=0.045; projBase.add(projRim);
   var projLens=new THREE.Mesh(new THREE.CylinderGeometry(0.10,0.12,0.022,28), new THREE.MeshBasicMaterial({color:0xbfeaff}));
   projLens.position.y=0.062; projBase.add(projLens);
   var projRing=new THREE.Mesh(new THREE.TorusGeometry(0.30,0.010,10,56), new THREE.MeshBasicMaterial({color:HOLO_BLUE}));
@@ -477,100 +642,198 @@
   var beamCore=new THREE.Mesh(new THREE.ConeGeometry(0.13,1.30,24,1,true), new THREE.MeshBasicMaterial({color:HOLO_BRIGHT, transparent:true, opacity:0.16, side:THREE.DoubleSide, depthWrite:false}));
   beamCore.position.set(0,1.50,0.12); scene.add(beamCore);
 
-  var holo=new THREE.Group(); holo.position.set(0,0.90,0.12); holo.scale.set(0.78,0.78,0.78); scene.add(holo);
-  function limb(a,b,r){
+  // ---- Assistente remodelada pela referência: mulher jovem, cabelo curto
+  // azul na altura do queixo com franja lateral, rosto delicado olhando
+  // direto para o usuário, holograma azul translúcido com linhas finas
+  // luminosas — de CORPO INTEIRO e mais futurista (anéis de luz, circuitos).
+  var holo=new THREE.Group(); holo.position.set(0,0.885,0.12); holo.scale.set(0.78,0.78,0.78); scene.add(holo);
+  var skinMat=new THREE.MeshBasicMaterial({color:0x35aaff, transparent:true, opacity:0.58, depthWrite:false});
+  var bodyMat=new THREE.MeshBasicMaterial({color:0x0f8fff, transparent:true, opacity:0.5, depthWrite:false});
+  var bodyInnerMat=new THREE.MeshBasicMaterial({color:0x63c8ff, transparent:true, opacity:0.28, depthWrite:false});
+  var hairMat=new THREE.MeshBasicMaterial({color:0x0f6dff, transparent:true, opacity:0.68, depthWrite:false, side:THREE.DoubleSide});
+  var hairDarkMat=new THREE.MeshBasicMaterial({color:0x0a4fd6, transparent:true, opacity:0.55, depthWrite:false, side:THREE.DoubleSide});
+  var lineMat=new THREE.MeshBasicMaterial({color:0xbfeaff, transparent:true, opacity:0.6, depthWrite:false});
+  var lineSoftMat=new THREE.MeshBasicMaterial({color:0x9fe4ff, transparent:true, opacity:0.55, depthWrite:false});
+  function holoMesh(geo,mat,parent,x,y,z){
+    var m=new THREE.Mesh(geo,mat); m.position.set(x||0,y||0,z||0);
+    m.renderOrder=4; (parent||holo).add(m); return m;
+  }
+  // Membro suave e afunilado entre dois pontos, com pontas esféricas
+  function softLimb(parent,a,b,r1,r2,mat){
     var dir=new THREE.Vector3().subVectors(b,a); var len=dir.length();
-    var mesh=new THREE.Mesh(new THREE.CylinderGeometry(r,r*0.72,len,10), blueWire(0.95));
-    mesh.position.copy(a).add(b).multiplyScalar(0.5);
-    mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0), dir.clone().normalize());
-    var inner=new THREE.Mesh(new THREE.CylinderGeometry(r*0.55,r*0.42,len,8), blueSolid(0.30));
-    inner.position.copy(mesh.position); inner.quaternion.copy(mesh.quaternion);
-    holo.add(mesh); holo.add(inner); return mesh;
+    var m=new THREE.Mesh(new THREE.CylinderGeometry(r2,r1,len,18),mat||bodyMat);
+    m.position.copy(a).add(b).multiplyScalar(0.5);
+    m.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),dir.clone().normalize());
+    m.renderOrder=4; parent.add(m);
+    [ [a,r1],[b,r2] ].forEach(function(e){
+      var cap=new THREE.Mesh(new THREE.SphereGeometry(e[1],16,12),mat||bodyMat);
+      cap.position.copy(e[0]); cap.renderOrder=4; parent.add(cap);
+    });
+    return m;
   }
-  function joint(p,r){
-    var s=new THREE.Mesh(new THREE.SphereGeometry(r,14,12), blueWire(0.95)); s.position.copy(p); holo.add(s);
-    var coreJ=new THREE.Mesh(new THREE.SphereGeometry(r*0.5,12,10), brightMat(0.9)); coreJ.position.copy(p); holo.add(coreJ);
+  // Linha fina luminosa seguindo uma curva de pontos
+  function fineLine(parent,pts,r,mat){
+    var curve=new THREE.CatmullRomCurve3(pts);
+    var m=new THREE.Mesh(new THREE.TubeGeometry(curve,32,r||0.0024,6),mat||lineMat);
+    m.renderOrder=6; parent.add(m); return m;
   }
-  // Proporções de corpo inteiro (pés em y=0, topo da cabeça ~1.62)
-  var hipL=new THREE.Vector3(-0.085,0.78,0), hipR=new THREE.Vector3(0.085,0.78,0);
-  var kneeL=new THREE.Vector3(-0.098,0.42,0.015), kneeR=new THREE.Vector3(0.098,0.42,0.015);
-  var ankL=new THREE.Vector3(-0.092,0.07,0.01), ankR=new THREE.Vector3(0.092,0.07,0.01);
-  var neck=new THREE.Vector3(0,1.33,0), headC=new THREE.Vector3(0,1.47,0);
-  var shL=new THREE.Vector3(-0.185,1.27,0), shR=new THREE.Vector3(0.185,1.27,0);
-  var elL=new THREE.Vector3(-0.27,1.02,0.05), elR=new THREE.Vector3(0.27,1.02,0.05);
-  var handL=new THREE.Vector3(-0.20,0.80,0.14), handR=new THREE.Vector3(0.20,0.80,0.14);
-  // Pernas inteiras (coxa + canela) e braços inteiros
-  limb(hipL,kneeL,0.052); limb(kneeL,ankL,0.040); limb(hipR,kneeR,0.052); limb(kneeR,ankR,0.040);
-  limb(shL,elL,0.040); limb(elL,handL,0.034); limb(shR,elR,0.040); limb(elR,handR,0.034);
-  limb(new THREE.Vector3(0,1.24,0), neck, 0.045);
-  // Pés — pequenos, apontados para o usuário
-  [ankL,ankR].forEach(function(a){
-    var foot=new THREE.Mesh(new THREE.BoxGeometry(0.055,0.028,0.14), blueWire(0.95));
-    foot.position.set(a.x,0.018,0.055); holo.add(foot);
-    var footIn=new THREE.Mesh(new THREE.BoxGeometry(0.04,0.018,0.12), blueSolid(0.3));
-    footIn.position.copy(foot.position); holo.add(footIn);
+  // Anel fino de contorno (elíptico, achatado frente-costas como o corpo)
+  function contourRing(parent,r,y,tube,mat,zScale){
+    var m=new THREE.Mesh(new THREE.TorusGeometry(r,tube||0.0024,6,44),mat||lineSoftMat);
+    m.rotation.x=Math.PI/2; m.position.y=y; m.scale.set(1,zScale||0.74,1);
+    m.renderOrder=6; parent.add(m); return m;
+  }
+
+  var holoBody=new THREE.Group(); holo.add(holoBody);
+  // Tronco em perfil feminino elegante (quadril, cintura fina, busto suave,
+  // ombros estreitos), achatado frente-costas para não parecer um cilindro
+  var profile=[[0.03,0.74],[0.13,0.76],[0.155,0.83],[0.14,0.92],[0.108,1.0],[0.118,1.07],[0.142,1.14],[0.138,1.21],[0.115,1.28],[0.075,1.335],[0.046,1.37]];
+  var torsoPts=profile.map(function(pt){ return new THREE.Vector2(pt[0],pt[1]); });
+  var holoChest=new THREE.Group(); holoBody.add(holoChest);
+  var torso=holoMesh(new THREE.LatheGeometry(torsoPts,36),bodyMat,holoChest); torso.scale.z=0.74;
+  var torsoInner=holoMesh(new THREE.LatheGeometry(torsoPts,28),bodyInnerMat,holoChest);
+  torsoInner.scale.set(0.8,0.99,0.58);
+  // Linhas finas: contornos horizontais + meridianos seguindo o perfil
+  profile.forEach(function(pt,i){ if(i>0) contourRing(holoChest,pt[0]+0.002,pt[1],0.0022,i%2?lineSoftMat:lineMat); });
+  for(var ma=0;ma<10;ma++){
+    var mang=ma/10*Math.PI*2, mpts=[];
+    profile.forEach(function(pt){ mpts.push(new THREE.Vector3(Math.sin(mang)*(pt[0]+0.002),pt[1],Math.cos(mang)*(pt[0]+0.002)*0.74)); });
+    fineLine(holoChest,mpts,0.0018,lineSoftMat);
+  }
+  // Quadril suave + núcleo de luz no peito + colar futurista de luz
+  var pelvis=holoMesh(new THREE.SphereGeometry(0.15,24,18),bodyMat,holoBody,0,0.82,0);
+  pelvis.scale.set(1.05,0.78,0.78);
+  var chestCore=holoMesh(new THREE.SphereGeometry(0.04,16,12),
+    new THREE.MeshBasicMaterial({color:0xeaf7ff, transparent:true, opacity:0.95, depthWrite:false}),holoChest,0,1.16,0.085);
+  chestCore.scale.set(1,1.15,0.55);
+  contourRing(holoChest,0.082,1.345,0.006,lineMat,0.8);          // colar de luz
+  contourRing(holoBody,0.112,1.0,0.004,lineMat);                  // cintura
+  // Circuitos finos descendo pelo tronco
+  [-0.05,0.05].forEach(function(cx){
+    fineLine(holoChest,[new THREE.Vector3(cx,1.3,0.075),new THREE.Vector3(cx*1.3,1.16,0.1),
+      new THREE.Vector3(cx*0.8,1.02,0.08),new THREE.Vector3(cx*1.4,0.88,0.1)],0.002,lineMat);
   });
-  // Mãos — esferas achatadas nas pontas dos braços
-  [handL,handR].forEach(function(hp){
-    var hand=new THREE.Mesh(new THREE.SphereGeometry(0.042,12,10), blueWire(0.95));
-    hand.position.copy(hp); hand.scale.set(0.8,1.25,0.45); hand.rotation.x=0.5; holo.add(hand);
+
+  // Pernas inteiras, naturais: coxa, joelho, panturrilha, tornozelo, pé
+  [-1,1].forEach(function(side){
+    var hip=new THREE.Vector3(side*0.082,0.8,0);
+    var knee=new THREE.Vector3(side*0.09,0.44,0.012);
+    var ankle=new THREE.Vector3(side*0.084,0.09,0.005);
+    softLimb(holoBody,hip,knee,0.064,0.044);
+    softLimb(holoBody,knee,ankle,0.042,0.026);
+    var calf=holoMesh(new THREE.SphereGeometry(0.045,16,12),bodyMat,holoBody,side*0.09,0.33,-0.018);
+    calf.scale.set(0.85,1.5,0.9);
+    [0.68,0.56,0.3,0.18].forEach(function(ly){
+      var lr=ly>0.5?0.055:0.034;
+      var ring=new THREE.Mesh(new THREE.TorusGeometry(lr,0.002,6,28),lineSoftMat);
+      ring.rotation.x=Math.PI/2; ring.position.set(side*(ly>0.5?0.087:0.086),ly,0.008);
+      ring.renderOrder=6; holoBody.add(ring);
+    });
+    contourRing(holoBody,0.03,0.1,0.004,lineMat,1).position.x=side*0.084; // tornozeleira de luz
+    var foot=holoMesh(new THREE.SphereGeometry(0.045,16,12),skinMat,holoBody,side*0.084,0.028,0.045);
+    foot.scale.set(0.72,0.45,1.9);
+    var toe=holoMesh(new THREE.SphereGeometry(0.026,12,10),skinMat,holoBody,side*0.084,0.02,0.125);
+    toe.scale.set(0.85,0.5,1.2);
   });
-  // Silhueta feminina contínua (quadril largo, cintura fina, busto) via lathe:
-  // volume translúcido + wireframe por cima, como o holograma da referência
-  var lathePts=[];
-  [[0.02,0.74],[0.135,0.76],[0.158,0.82],[0.128,0.94],[0.104,1.00],[0.138,1.10],[0.163,1.16],[0.148,1.23],[0.105,1.29],[0.052,1.33]].forEach(function(p){ lathePts.push(new THREE.Vector2(p[0],p[1])); });
-  var torsoSolid=new THREE.Mesh(new THREE.LatheGeometry(lathePts,20), blueSolid(0.24)); holo.add(torsoSolid);
-  var torsoWire=new THREE.Mesh(new THREE.LatheGeometry(lathePts,20), blueWire(0.60)); holo.add(torsoWire);
-  // Linhas luminosas horizontais (scanlines do holograma) ao longo do corpo inteiro
-  var scanR=[[0.16,0.84],[0.115,0.97],[0.15,1.13],[0.13,1.26],[0.10,0.55],[0.095,0.28],[0.10,0.12]];
-  scanR.forEach(function(sr){
-    var ring=new THREE.Mesh(new THREE.TorusGeometry(sr[0],0.0045,6,40), brightMat(0.65));
-    ring.rotation.x=Math.PI/2; ring.position.y=sr[1]; holo.add(ring);
+
+  // Braços com ombro articulado (balanço leve e gesto ao responder)
+  function makeArm(side){
+    var arm=new THREE.Group(); arm.position.set(side*0.175,1.315,0); holoBody.add(arm);
+    var shoulder=holoMesh(new THREE.SphereGeometry(0.058,18,14),bodyMat,arm,side*0.012,0.005,0);
+    shoulder.scale.set(1,0.92,0.92);
+    var elbow=new THREE.Vector3(side*0.085,-0.27,0.035);
+    var wrist=new THREE.Vector3(side*0.01,-0.48,0.14);
+    softLimb(arm,new THREE.Vector3(0,0,0),elbow,0.047,0.036);
+    softLimb(arm,elbow,wrist,0.034,0.025);
+    contourRing(arm,0.03,-0.46,0.004,lineMat,1).position.set(wrist.x,-0.46,wrist.z); // pulseira de luz
+    fineLine(arm,[new THREE.Vector3(side*0.03,-0.04,0.04),new THREE.Vector3(side*0.09,-0.26,0.07),
+      new THREE.Vector3(side*0.03,-0.45,0.16)],0.0018,lineMat);
+    // Mão delicada com dedos finos
+    var hand=holoMesh(new THREE.SphereGeometry(0.038,16,12),skinMat,arm,wrist.x,-0.53,wrist.z+0.02);
+    hand.scale.set(0.78,1.3,0.42); hand.rotation.x=0.45;
+    for(var fi=0;fi<4;fi++){
+      var fx=wrist.x+(fi-1.5)*0.013;
+      fineLine(arm,[new THREE.Vector3(fx,-0.565,wrist.z+0.035),
+        new THREE.Vector3(fx,-0.615,wrist.z+0.055)],0.0032,skinMat);
+    }
+    return arm;
+  }
+  var armL=makeArm(-1), armR=makeArm(1);
+
+  // Pescoço + cabeça articulada (olha para o usuário e para os painéis)
+  softLimb(holoBody,new THREE.Vector3(0,1.33,0),new THREE.Vector3(0,1.44,0),0.046,0.04,skinMat);
+  var holoHead=new THREE.Group(); holoHead.position.set(0,1.43,0); holoBody.add(holoHead);
+  var headC=new THREE.Vector3(0,0.115,0);
+  var skull=holoMesh(new THREE.SphereGeometry(0.104,32,24),skinMat,holoHead,headC.x,headC.y,headC.z);
+  skull.scale.set(0.9,1.14,0.96);
+  var jawMesh=holoMesh(new THREE.SphereGeometry(0.072,24,18),skinMat,holoHead,0,0.035,0.018);
+  jawMesh.scale.set(0.88,0.95,0.9);
+  var chin=holoMesh(new THREE.SphereGeometry(0.032,16,12),skinMat,holoHead,0,-0.008,0.045);
+  chin.scale.set(0.9,0.8,0.9);
+  [-1,1].forEach(function(side){
+    var cheek=holoMesh(new THREE.SphereGeometry(0.038,16,12),bodyInnerMat,holoHead,side*0.052,0.055,0.062);
+    cheek.scale.set(0.9,0.8,0.7);
+    var ear=holoMesh(new THREE.SphereGeometry(0.02,12,10),skinMat,holoHead,side*0.092,0.1,0);
+    ear.scale.set(0.45,1,0.7);
   });
-  // Linhas de circuito verticais no tronco
-  [-0.07,0,0.07].forEach(function(lx){
-    var line=new THREE.Mesh(new THREE.CylinderGeometry(0.0035,0.0035,0.42,6), brightMat(0.7));
-    line.position.set(lx,1.05,0.105-Math.abs(lx)*0.55); holo.add(line);
+  // Olhos definidos: branco azulado, íris escura, brilho, pálpebra e sobrancelha
+  var holoEyes=[];
+  [-1,1].forEach(function(side){
+    var eyeG=new THREE.Group(); eyeG.position.set(side*0.036,0.125,0.088); holoHead.add(eyeG);
+    var white=holoMesh(new THREE.SphereGeometry(0.0145,16,12),
+      new THREE.MeshBasicMaterial({color:0xeaf7ff, transparent:true, opacity:0.95, depthWrite:false}),eyeG);
+    white.scale.set(1.3,0.72,0.5);
+    var iris=holoMesh(new THREE.SphereGeometry(0.0095,14,10),
+      new THREE.MeshBasicMaterial({color:0x063a8f, transparent:true, opacity:0.98, depthWrite:false}),eyeG,0,0,0.007);
+    iris.scale.set(1,1.15,0.5);
+    holoMesh(new THREE.SphereGeometry(0.0028,8,8),
+      new THREE.MeshBasicMaterial({color:0xffffff, depthWrite:false}),eyeG,0.003,0.004,0.012);
+    fineLine(holoHead,[new THREE.Vector3(side*0.016,0.138,0.094),new THREE.Vector3(side*0.037,0.145,0.096),
+      new THREE.Vector3(side*0.058,0.136,0.086)],0.0026,lineMat); // pálpebra
+    fineLine(holoHead,[new THREE.Vector3(side*0.014,0.162,0.09),new THREE.Vector3(side*0.038,0.17,0.092),
+      new THREE.Vector3(side*0.06,0.162,0.082)],0.0032,
+      new THREE.MeshBasicMaterial({color:0x0a4fd6, transparent:true, opacity:0.85, depthWrite:false})); // sobrancelha
+    holoEyes.push(eyeG);
   });
-  // Núcleo de luz no peito
-  var chest=new THREE.Mesh(new THREE.SphereGeometry(0.045,14,12), new THREE.MeshBasicMaterial({color:0xeaf7ff}));
-  chest.position.set(0,1.14,0.10); chest.scale.set(1,1.1,0.6); holo.add(chest);
-  // ---- Cabeça e rosto (virados para o usuário) ----
-  var headSolid=new THREE.Mesh(new THREE.SphereGeometry(0.104,20,16), blueSolid(0.30)); headSolid.position.copy(headC); headSolid.scale.set(0.92,1.14,0.98); holo.add(headSolid);
-  var head=new THREE.Mesh(new THREE.SphereGeometry(0.106,20,16), blueWire(0.95)); head.position.copy(headC); head.scale.set(0.92,1.14,0.98); holo.add(head);
-  // Olhos brilhantes, sobrancelhas e boca — rosto legível de frente
-  [-0.037,0.037].forEach(function(ex){
-    var eye=new THREE.Mesh(new THREE.SphereGeometry(0.0115,10,8), new THREE.MeshBasicMaterial({color:0xeaf7ff}));
-    eye.position.set(ex,1.485,0.094); eye.scale.set(1.35,0.75,0.5); holo.add(eye);
-    var brow=new THREE.Mesh(new THREE.BoxGeometry(0.034,0.004,0.004), brightMat(0.9));
-    brow.position.set(ex,1.512,0.096); brow.rotation.z=ex<0?0.12:-0.12; holo.add(brow);
+  // Nariz delicado e boca suave
+  fineLine(holoHead,[new THREE.Vector3(0,0.115,0.098),new THREE.Vector3(0,0.082,0.106),
+    new THREE.Vector3(0.008,0.068,0.098)],0.003,lineMat);
+  var mouthMesh=new THREE.Group(); mouthMesh.position.set(0,0.038,0.09); holoHead.add(mouthMesh);
+  var lipMat=new THREE.MeshBasicMaterial({color:0x2f7fff, transparent:true, opacity:0.9, depthWrite:false});
+  var lipTop=holoMesh(new THREE.SphereGeometry(0.013,14,10),lipMat,mouthMesh,0,0.003,0);
+  lipTop.scale.set(1.5,0.5,0.5);
+  var lipBot=holoMesh(new THREE.SphereGeometry(0.011,14,10),lipMat,mouthMesh,0,-0.005,0.001);
+  lipBot.scale.set(1.35,0.55,0.5);
+  // Cabelo curto azul até o queixo, com franja lateral (como a referência)
+  var hairCap=holoMesh(new THREE.SphereGeometry(0.117,32,22,0,Math.PI*2,0,Math.PI*0.62),hairMat,holoHead,0,0.145,-0.014);
+  hairCap.scale.set(0.96,1.12,1.0); hairCap.rotation.x=-0.22;
+  var hairBack=holoMesh(new THREE.SphereGeometry(0.112,28,20,Math.PI*0.72,Math.PI*1.56,Math.PI*0.3,Math.PI*0.62),hairDarkMat,holoHead,0,0.12,-0.012);
+  hairBack.scale.set(0.97,1.18,1.0);
+  [-1,1].forEach(function(side){
+    var lock=holoMesh(new THREE.SphereGeometry(0.052,20,16),hairMat,holoHead,side*0.098,0.045,-0.008);
+    lock.scale.set(0.62,2.1,1.05); lock.rotation.z=side*0.06;
+    var lockTip=holoMesh(new THREE.SphereGeometry(0.036,16,12),hairDarkMat,holoHead,side*0.1,-0.045,0.012);
+    lockTip.scale.set(0.6,1.5,0.95);
   });
-  var nose=new THREE.Mesh(new THREE.CylinderGeometry(0.003,0.0045,0.028,6), brightMat(0.75));
-  nose.position.set(0,1.452,0.102); nose.rotation.x=0.25; holo.add(nose);
-  var mouth=new THREE.Mesh(new THREE.TorusGeometry(0.016,0.0032,6,20,Math.PI), brightMat(0.9));
-  mouth.position.set(0,1.428,0.096); mouth.rotation.z=Math.PI; mouth.rotation.x=-0.15; holo.add(mouth);
-  var jaw=new THREE.Mesh(new THREE.TorusGeometry(0.072,0.004,6,28,Math.PI*0.9), brightMat(0.55));
-  jaw.position.set(0,1.452,0.045); jaw.rotation.x=Math.PI/2.15; jaw.rotation.z=Math.PI*1.05; holo.add(jaw);
-  // ---- Cabelo curto (bob): casquete + laterais até o queixo + nuca ----
-  var hairGeo=new THREE.SphereGeometry(0.117,22,16,0,Math.PI*2,0,Math.PI*0.58);
-  var hairSolid=new THREE.Mesh(hairGeo, new THREE.MeshBasicMaterial({color:HOLO_DEEP, transparent:true, opacity:0.55, side:THREE.DoubleSide}));
-  hairSolid.position.set(0,1.492,-0.006); hairSolid.scale.set(0.97,1.12,1.0); hairSolid.rotation.x=-0.18; holo.add(hairSolid);
-  var hairWire=new THREE.Mesh(hairGeo, blueWire(0.85));
-  hairWire.position.copy(hairSolid.position); hairWire.scale.copy(hairSolid.scale); hairWire.rotation.copy(hairSolid.rotation); holo.add(hairWire);
-  [-0.104,0.104].forEach(function(hx){
-    var side=new THREE.Mesh(new THREE.CylinderGeometry(0.026,0.020,0.17,10), blueWire(0.9));
-    side.position.set(hx,1.435,-0.005); holo.add(side);
-    var sideIn=new THREE.Mesh(new THREE.CylinderGeometry(0.018,0.014,0.17,8), new THREE.MeshBasicMaterial({color:HOLO_DEEP, transparent:true, opacity:0.5}));
-    sideIn.position.copy(side.position); holo.add(sideIn);
-  });
-  var hairBack=new THREE.Mesh(new THREE.BoxGeometry(0.17,0.16,0.035), new THREE.MeshBasicMaterial({color:HOLO_DEEP, transparent:true, opacity:0.45}));
-  hairBack.position.set(0,1.445,-0.095); holo.add(hairBack);
-  var fringe=new THREE.Mesh(new THREE.TorusGeometry(0.105,0.009,8,28,Math.PI), brightMat(0.8));
-  fringe.position.set(0,1.545,0.028); fringe.rotation.x=0.35; holo.add(fringe);
-  [hipL,hipR,kneeL,kneeR,shL,shR,elL,elR].forEach(function(p){ joint(p,0.048); });
-  joint(neck,0.042);
-  var orbit1=new THREE.Mesh(new THREE.TorusGeometry(0.40,0.007,8,64), new THREE.MeshBasicMaterial({color:HOLO_BLUE, transparent:true, opacity:0.75})); orbit1.position.y=0.95; orbit1.rotation.x=Math.PI/2.4; holo.add(orbit1);
-  var orbit2=new THREE.Mesh(new THREE.TorusGeometry(0.50,0.005,8,64), brightMat(0.5)); orbit2.position.y=0.45; orbit2.rotation.x=Math.PI/1.8; holo.add(orbit2);
+  // Franja lateral varrida para o lado direito dela
+  var fringe=holoMesh(new THREE.SphereGeometry(0.112,28,18,-Math.PI*0.15,Math.PI*0.95,Math.PI*0.18,Math.PI*0.34),hairMat,holoHead,0.012,0.15,0.008);
+  fringe.scale.set(0.95,1.08,0.98); fringe.rotation.set(-0.32,0.25,-0.28);
+  // Fios finos luminosos sobre o cabelo
+  for(var hs=0;hs<9;hs++){
+    var ha=-1.15+hs*0.29, hpts=[];
+    for(var hk=0;hk<=4;hk++){
+      var ht=hk/4, hr=0.12;
+      hpts.push(new THREE.Vector3(Math.sin(ha)*hr*Math.sin(0.35+ht*1.25),
+        0.145+Math.cos(0.35+ht*1.25)*hr*1.1,
+        -0.014+Math.cos(ha)*hr*Math.sin(0.35+ht*1.25)*0.55-ht*0.045));
+    }
+    fineLine(holoHead,hpts,0.0016,lineSoftMat);
+  }
+  // Anéis orbitais futuristas ao redor dela (discretos)
+  var orbit1=new THREE.Mesh(new THREE.TorusGeometry(0.4,0.005,8,72), new THREE.MeshBasicMaterial({color:HOLO_BLUE, transparent:true, opacity:0.55, depthWrite:false}));
+  orbit1.position.y=0.95; orbit1.rotation.x=Math.PI/2.4; orbit1.renderOrder=6; holo.add(orbit1);
+  var orbit2=new THREE.Mesh(new THREE.TorusGeometry(0.5,0.0035,8,72), brightMat(0.4));
+  orbit2.position.y=0.45; orbit2.rotation.x=Math.PI/1.8; orbit2.renderOrder=6; holo.add(orbit2);
   // Anel de "fala" — expande quando a assistente responde
   var speakRing=new THREE.Mesh(new THREE.TorusGeometry(0.3,0.01,8,48), new THREE.MeshBasicMaterial({color:0xbfeaff, transparent:true, opacity:0}));
   speakRing.rotation.x=Math.PI/2; speakRing.position.set(0,1.15,0.12); scene.add(speakRing);
@@ -580,9 +843,14 @@
   // ================= PAINÉIS (CanvasTexture) =================
   function wrapText(g,text,x,y,maxW,lh){ var words=text.split(' '); var line=''; var yy=y; for(var n=0;n<words.length;n++){ var test=line+words[n]+' '; if(g.measureText(test).width>maxW && n>0){ g.fillText(line,x,yy); line=words[n]+' '; yy+=lh; } else line=test; } g.fillText(line,x,yy); }
   function paintPanel(g,title,lines,footer){
-    g.clearRect(0,0,640,420); g.fillStyle='rgba(3,24,42,0.94)'; g.fillRect(0,0,640,420);
-    g.strokeStyle='#00e5ff'; g.lineWidth=4; g.strokeRect(6,6,628,408);
-    g.fillStyle='#00e5ff'; g.fillRect(6,6,628,62); g.fillStyle='#00141c'; g.font='bold 30px Arial'; g.fillText(title.toUpperCase(),24,46);
+    g.clearRect(0,0,640,420);
+    function rrect(x,y,w,h,r){ g.beginPath(); g.moveTo(x+r,y); g.lineTo(x+w-r,y); g.quadraticCurveTo(x+w,y,x+w,y+r); g.lineTo(x+w,y+h-r); g.quadraticCurveTo(x+w,y+h,x+w-r,y+h); g.lineTo(x+r,y+h); g.quadraticCurveTo(x,y+h,x,y+h-r); g.lineTo(x,y+r); g.quadraticCurveTo(x,y,x+r,y); g.closePath(); }
+    g.save(); rrect(4,4,632,412,30); g.clip();
+    g.fillStyle='rgba(3,24,42,0.94)'; g.fillRect(0,0,640,420);
+    g.fillStyle='#00e5ff'; g.fillRect(0,0,640,68);
+    g.restore();
+    g.strokeStyle='#00e5ff'; g.lineWidth=4; rrect(6,6,628,408,28); g.stroke();
+    g.fillStyle='#00141c'; g.font='bold 30px Arial'; g.fillText(title.toUpperCase(),24,46);
     g.font='21px Arial'; var y=108;
     lines.forEach(function(line){ g.fillStyle=line.startsWith('✓')?'#2dffb3':'#dff8ff'; if(line.startsWith('›')) g.fillStyle='#7df9ff'; wrapText(g,line,24,y,592,27); y+=(line.length>42?58:34); });
     if(footer){ g.fillStyle='#8ec9d8'; g.font='18px Arial'; g.fillText(footer,24,388); }
@@ -593,11 +861,25 @@
     var tex=new THREE.CanvasTexture(c); tex.anisotropy=4;
     var group=new THREE.Group();
     var mat=new THREE.MeshBasicMaterial({map:tex, transparent:true, side:THREE.DoubleSide});
-    var plane=new THREE.Mesh(new THREE.PlaneGeometry(1.55,1.02), mat); group.add(plane);
+    // Geometria de cantos arredondados, com UV remapeado para a textura
+    function roundedPlane(w,h,r){
+      var sh=new THREE.Shape(); var x=-w/2, y=-h/2;
+      sh.moveTo(x+r,y); sh.lineTo(x+w-r,y); sh.quadraticCurveTo(x+w,y,x+w,y+r);
+      sh.lineTo(x+w,y+h-r); sh.quadraticCurveTo(x+w,y+h,x+w-r,y+h);
+      sh.lineTo(x+r,y+h); sh.quadraticCurveTo(x,y+h,x,y+h-r);
+      sh.lineTo(x,y+r); sh.quadraticCurveTo(x,y,x+r,y);
+      var geo=new THREE.ShapeGeometry(sh,10);
+      var pos=geo.attributes.position, uv=geo.attributes.uv;
+      for(var vi=0;vi<pos.count;vi++) uv.setXY(vi,(pos.getX(vi)+w/2)/w,(pos.getY(vi)+h/2)/h);
+      return {geo:geo, shape:sh};
+    }
+    var rp=roundedPlane(1.55,1.02,0.09);
+    var plane=new THREE.Mesh(rp.geo, mat); group.add(plane);
     var backMat=new THREE.MeshBasicMaterial({color:0x00e5ff, transparent:true, opacity:0.10, side:THREE.DoubleSide, depthWrite:false});
-    var back=new THREE.Mesh(new THREE.PlaneGeometry(1.62,1.09), backMat); back.position.z=-0.01; group.add(back);
+    var back=new THREE.Mesh(roundedPlane(1.63,1.10,0.11).geo, backMat); back.position.z=-0.01; group.add(back);
     var edgeMat=new THREE.LineBasicMaterial({color:0x00e5ff, transparent:true});
-    var edges=new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.PlaneGeometry(1.58,1.05)), edgeMat); group.add(edges);
+    var edgePts=rp.shape.getPoints(56).map(function(pt){ return new THREE.Vector3(pt.x*1.02,pt.y*1.03,0.002); });
+    var edges=new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(edgePts), edgeMat); group.add(edges);
     group.position.copy(pos); group.rotation.y=rotY;
     group.userData={canvas:c, ctx:g, tex:tex, title:title, mat:mat, backMat:backMat, edgeMat:edgeMat,
       tx:pos.x, ty:pos.y, tz:pos.z, trot:rotY, tscale:0.8, topacity:0.4, cy:pos.y, phase:Math.random()*6};
@@ -608,7 +890,7 @@
   var panelPesquisa=createPanel('Pesquisa', ['› Realidade virtual no trabalho','› WebXR no Meta Quest 3S','› Gestos com as mãos no VR','','Digite uma pergunta abaixo','e eu trago este painel para','o centro, em foco.'], 'Fonte: sua sala virtual • agora', new THREE.Vector3(-3.3,2.2,-1.7), 0.72);
   var panelTarefas=createPanel('Tarefas', ['✓ Montar a sala virtual','✓ Testar no PC com mouse','▢ Abrir no Quest 3S','▢ Testar Entrar em VR','▢ Testar os gestos com as mãos','▢ Fazer a primeira pesquisa'], '3 de 6 concluídas', new THREE.Vector3(3.3,2.2,-1.7), -0.72);
   var panelNotas=createPanel('Notas', ['Ideia: usar a sala para','estudar e planejar projetos.','','• Mesa-âncora no centro','• Três camadas: mesa, parede, ar','• Um foco por vez, resto apagado','','Anote aqui o próximo passo.'], 'Notas da sessão', new THREE.Vector3(2.9,1.0,0.9), -1.05);
-  var panelIA=createPanel('Assistente IA', ['Olá, Rodrigo. Sou sua','assistente holográfica.','','Estou em pé na mesa, pronta','para pesquisar, organizar as','tarefas e reorganizar a cena','a cada resposta.','','Faça uma pergunta abaixo.'], 'Aguardando sua pergunta…', new THREE.Vector3(0,2.15,-2.55), 0);
+  var panelIA=createPanel('Assistente IA', ['Olá, Rodrigo. Sou sua','assistente holográfica.','','Estou em pé na mesa, pronta','para pesquisar, organizar as','tarefas e reorganizar a cena','a cada resposta.','','Faça uma pergunta abaixo.'], 'Aguardando sua pergunta…', new THREE.Vector3(0,2.7,-2.55), 0);
 
   var panelOrder=[panelIA, panelPesquisa, panelTarefas, panelNotas];
   var panelNames={}; panelNames[panelIA.uuid]='Assistente IA'; panelNames[panelPesquisa.uuid]='Pesquisa'; panelNames[panelTarefas.uuid]='Tarefas'; panelNames[panelNotas.uuid]='Notas';
@@ -618,7 +900,7 @@
     {x:-2.9,y:1.0,z:0.9,rot:1.05,scale:0.72,op:0.32},
     {x:2.9,y:1.0,z:0.9,rot:-1.05,scale:0.72,op:0.32}
   ];
-  var focusSlot={x:0,y:2.15,z:-2.55,rot:0,scale:1.12,op:1};
+  var focusSlot={x:0,y:2.7,z:-2.55,rot:0,scale:1.12,op:1};
   var focused=panelIA;
 
   var statusEl=document.getElementById('status');
@@ -679,6 +961,7 @@
   var replyBox=document.getElementById('replyBox'); var replyText=document.getElementById('replyText');
   function cannedReply(q){
     var s=q.toLowerCase();
+    if(s.includes('quadrad')||s.includes('curvo')||s.includes('curva')||s.includes('interior')||s.includes('móvel')||s.includes('movel')||s.includes('móveis')||s.includes('moveis')||s.includes('bancada')||s.includes('console')) return 'Refinamos o interior primeiro, como você decidiu: os consoles laterais agora são curvos, acompanhando a parede de vidro, com cadeiras de encosto em concha. A parede do fundo ganhou painéis curvos com luz embutida, tem bancada curva junto ao vidro para sentar olhando as montanhas, poltronas de leitura e a mesa central com borda arredondada. A vista lá fora continua para a próxima etapa.';
     if(s.includes('átomo')||s.includes('atomo')||s.includes('espalh')) return 'Os pontos azuis voando foram retirados da sala, como você pediu. O núcleo em foco continua sobre a mesa, com os anéis girando ao redor dele, sem nuvem de partículas.';
     if(s.includes('vidro')||s.includes('janela')||s.includes('montanha')){
       if(s.includes('fecha')||s.includes('fechar')||s.includes('fechado')) return 'Fechando a parede de vidro: ela vai ficar opaca, como uma parede comum, e as luzes do teto acendem mais. Para abrir de novo, aperte X/A no controle ou o botão Parede de vidro.';
@@ -690,7 +973,7 @@
     if(s.includes('pesquisa')||s.includes('pesquisar')||s.includes('quest')||s.includes('webxr')) return 'Pesquisa pronta — e projetei o resultado na parede: WebXR é a forma gratuita de testar VR no Quest 3S. Abra esta página no navegador do Quest, em HTTPS, e toque em Entrar em VR. Sem instalar APK e sem custo.';
     if(s.includes('nota')||s.includes('anota')) return 'Trouxe o painel Notas para o foco e registrei: usar esta sala para estudar, planejar projetos e organizar ideias, com a mesa-âncora no centro e um único painel em foco por vez.';
     if(s.includes('olá')||s.includes('oi')||s.includes('bom dia')||s.includes('boa')) return 'Olá! Estou em pé na mesa, projetada em holograma. Pergunte sobre tarefas, pesquisa ou notas — eu respondo reorganizando a cena: trago o painel certo para o centro e apago o resto.';
-    if(s.includes('quem é')||s.includes('quem e')||s.includes('seu nome')) return 'Sou sua assistente holográfica em forma humanoide, em pé sobre a mesa-âncora. Nesta versão de teste respondo com respostas prontas, sem API externa — e a cada resposta eu reorganizo os painéis e as camadas da sala.';
+    if(s.includes('quem é')||s.includes('quem e')||s.includes('seu nome')) return 'Sou sua assistente holográfica de corpo inteiro, em pé sobre a base projetora na mesa, olhando para você. Fui refinada pela referência que você enviou: cabelo curto azul até o queixo, franja lateral e linhas finas de luz pelo corpo. Nesta versão de teste respondo com respostas prontas, sem API externa — e a cada resposta eu reorganizo os painéis e as camadas da sala.';
     if(s.includes('vr')||s.includes('realidade virtual')||s.includes('gesto')||s.includes('mão')||s.includes('mao')||s.includes('pinça')||s.includes('pinca')) return 'No Quest 3S você nasce em frente à mesa, olhando para mim. Com os controles: aponte o raio para o chão e aperte o gatilho para teleportar até o marcador verde, analógico esquerdo anda, analógico direito gira em etapas e o botão B/Y traz você de volta para a frente da mesa. Com as mãos: pinça seleciona o painel em foco, duas mãos afastando expandem a camada e braços bem abertos expandem direto para a sala inteira.';
     return 'Entendi sua pergunta: “'+q+'”. Deixei registrado no painel de Pesquisa e trouxe a Assistente para o centro. Sugestão de próximo passo: abra o painel Tarefas e escolha um item para avançarmos agora.';
   }
@@ -701,7 +984,8 @@
     replyText.textContent=ans; replyBox.style.display='block';
     var s=q.toLowerCase();
     // A assistente reorganiza a cena conforme o assunto
-    if(s.includes('vidro')||s.includes('janela')||s.includes('montanha')){
+    if(s.includes('quadrad')||s.includes('curvo')||s.includes('curva')||s.includes('interior')||s.includes('bancada')||s.includes('console')){ setFocus(panelIA); }
+    else if(s.includes('vidro')||s.includes('janela')||s.includes('montanha')){
       if(s.includes('fecha')||s.includes('fechar')||s.includes('fechado')) setGlass(false,false);
       else if(s.includes('abre')||s.includes('abrir')||s.includes('aberto')) setGlass(true,false);
       setFocus(panelIA);
@@ -1272,16 +1556,38 @@
       u.mat.opacity=co; u.backMat.opacity=co*0.10; u.edgeMat.opacity=co*0.9;
     });
     if(!reduced){
-      holo.position.y=0.83+Math.sin(t*1.6)*0.02;
-      var hf=holoFaceTarget+Math.sin(t*0.5)*0.08;
-      holo.rotation.y += (hf-holo.rotation.y)*0.04;
-      orbit1.rotation.z=t*0.8; orbit2.rotation.z=-t*0.6;
+      // Presença viva e calma: flutuação leve sobre a base + respiração
+      holo.position.y=0.885+Math.sin(t*1.35)*0.012;
+      var breath=1+Math.sin(t*1.5)*0.016;
+      holoChest.scale.set(breath,1,breath);
+      holoBody.position.y=Math.sin(t*1.5)*0.004;
+      // Corpo vira suavemente para o painel em foco; a cabeça olha para o
+      // usuário (painel da assistente) ou acompanha o painel, sem exagero
+      var hf=holoFaceTarget+Math.sin(t*0.45)*0.05;
+      holo.rotation.y += (hf*0.72-holo.rotation.y)*0.035;
+      var headTarget=holoFaceTarget*0.55+Math.sin(t*0.6)*0.04;
+      holoHead.rotation.y += (headTarget-holoHead.rotation.y)*0.05;
+      holoHead.rotation.x = Math.sin(t*0.8)*0.025 + (speakT<1?Math.sin(t*7)*0.03*(1-speakT):0);
+      // Piscar natural a cada poucos segundos
+      var blinkPhase=t%3.9;
+      var eyeScale=(blinkPhase>3.72&&blinkPhase<3.86)?0.12:1;
+      holoEyes.forEach(function(e){ e.scale.y += (eyeScale-e.scale.y)*0.55; });
+      // Braços balançam de leve; ao responder, ela gesticula um pouco e a
+      // boca se move, com o brilho do holograma pulsando
+      var gesture=speakT<1?Math.sin(Math.min(1,speakT)*Math.PI):0;
+      armL.rotation.z=0.04+Math.sin(t*1.5)*0.025+gesture*0.16;
+      armR.rotation.z=-0.04-Math.sin(t*1.5+0.6)*0.025-gesture*0.16;
+      armL.rotation.x=-gesture*0.22; armR.rotation.x=-gesture*0.22;
+      mouthMesh.scale.y=1+(speakT<1?Math.abs(Math.sin(t*11))*0.9*(1-speakT):0);
+      var speakGlow=speakT<1?(1-speakT)*0.22:0;
+      var flick=0.97+Math.sin(t*17)*0.015+Math.sin(t*41)*0.01;
+      skinMat.opacity=Math.min(0.78,0.58*flick+speakGlow);
+      bodyMat.opacity=Math.min(0.68,0.5*flick+speakGlow*0.8);
+      hairMat.opacity=Math.min(0.85,0.68*flick+speakGlow*0.5);
+      orbit1.rotation.z=t*0.55; orbit2.rotation.z=-t*0.4;
       beam.material.opacity=0.10+Math.abs(Math.sin(t*2))*0.05;
       beamCore.material.opacity=0.13+Math.abs(Math.sin(t*2.6))*0.07;
       projRing.rotation.z=t*0.9; projRing2.rotation.z=-t*1.3;
-      var speakGlow = speakT<1 ? (1-speakT)*0.35 : 0;
-      var flick=0.92+Math.sin(t*22)*0.03+Math.sin(t*47)*0.02;
-      holo.traverse(function(o){ if(o.material&&o.material.wireframe) o.material.opacity=Math.min(1,0.9*flick+0.15+speakGlow); });
     }
     // Anel de fala da assistente
     if(speakT<1){
